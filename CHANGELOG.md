@@ -1,5 +1,10 @@
 # Changelog
 
+## Provider 6.1.5-preview.2, Bloc 9.1.1-preview.2, Slang 4.19.0-preview.2 — 2026-12-23
+
+- **Raised the minimum Plumix dependency to 3.47.0**, the first release without `-preview`. The packages' own API is
+  unchanged; an app moves to Plumix 3.47.0 with them (its `docs/MIGRATION.md`).
+
 ## InAppPurchase 3.3.1-preview.2 — 2026-11-24
 
 - **Fix: Android product queries never completed.** The BillingClient binding's `QueryProductDetailsAsync` wraps the
