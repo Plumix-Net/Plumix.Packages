@@ -12,7 +12,7 @@ App Store guideline 4.8: an app that offers a third-party sign-in (Google…) mu
 ## Installation
 
 ```bash
-dotnet add package Plumix.SignInWithApple
+dotnet add package Plumix.SignInWithApple --prerelease
 ```
 
 ## Setup

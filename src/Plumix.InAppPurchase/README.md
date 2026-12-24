@@ -9,7 +9,7 @@ Flutter's [in_app_purchase](https://pub.dev/packages/in_app_purchase): one API o
 ## Installation
 
 ```bash
-dotnet add package Plumix.InAppPurchase
+dotnet add package Plumix.InAppPurchase --prerelease
 ```
 
 ## Usage

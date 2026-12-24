@@ -15,7 +15,7 @@ Flutter's [google_sign_in](https://pub.dev/packages/google_sign_in) (7.x API). I
 ## Installation
 
 ```bash
-dotnet add package Plumix.GoogleSignIn
+dotnet add package Plumix.GoogleSignIn --prerelease
 ```
 
 Reference it from your shared UI project (plain `net11.0`) or the heads: the Android and iOS heads get the platform

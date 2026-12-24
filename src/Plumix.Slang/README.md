@@ -9,7 +9,7 @@ Slang.Net generates a static translations class, so reading `Strings.Instance.Ro
 ## Installation
 
 ```bash
-dotnet add package Plumix.Slang
+dotnet add package Plumix.Slang --prerelease
 ```
 
 ## Core API

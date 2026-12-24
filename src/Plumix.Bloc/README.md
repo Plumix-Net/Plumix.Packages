@@ -12,7 +12,7 @@ The package version is the version of `flutter_bloc` it ports; `-preview.N` unti
 ## Installation
 
 ```bash
-dotnet add package Plumix.Bloc
+dotnet add package Plumix.Bloc --prerelease
 ```
 
 ## Widgets

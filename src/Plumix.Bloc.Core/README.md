@@ -12,7 +12,7 @@ The package version is the version of `bloc` it ports; `-preview.N` until the po
 ## Installation
 
 ```bash
-dotnet add package Plumix.Bloc.Core
+dotnet add package Plumix.Bloc.Core --prerelease
 ```
 
 In a Plumix app, add `Plumix.Bloc` instead — it brings this package with it.

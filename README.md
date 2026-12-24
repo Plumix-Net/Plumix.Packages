@@ -6,10 +6,10 @@ Ports of popular Flutter packages for [Plumix](https://github.com/Plumix-Net/Plu
 
 | Package | NuGet | Flutter equivalent | Status |
 |---------|-------|--------------------|--------|
-| `Plumix.Provider` | [![NuGet](https://img.shields.io/nuget/v/Plumix.Provider)](https://www.nuget.org/packages/Plumix.Provider) | [provider](https://pub.dev/packages/provider) | beta |
-| `Plumix.Bloc` | [![NuGet](https://img.shields.io/nuget/v/Plumix.Bloc)](https://www.nuget.org/packages/Plumix.Bloc) | [flutter_bloc](https://pub.dev/packages/flutter_bloc) | beta |
-| `Plumix.Bloc.Core` | [![NuGet](https://img.shields.io/nuget/v/Plumix.Bloc.Core)](https://www.nuget.org/packages/Plumix.Bloc.Core) | [bloc](https://pub.dev/packages/bloc) | beta |
-| `Plumix.Slang` | [![NuGet](https://img.shields.io/nuget/v/Plumix.Slang)](https://www.nuget.org/packages/Plumix.Slang) | [slang_flutter](https://pub.dev/packages/slang_flutter) | beta |
+| `Plumix.Provider` | [![NuGet](https://img.shields.io/nuget/v/Plumix.Provider)](https://www.nuget.org/packages/Plumix.Provider) | [provider](https://pub.dev/packages/provider) | preview |
+| `Plumix.Bloc` | [![NuGet](https://img.shields.io/nuget/v/Plumix.Bloc)](https://www.nuget.org/packages/Plumix.Bloc) | [flutter_bloc](https://pub.dev/packages/flutter_bloc) | preview |
+| `Plumix.Bloc.Core` | [![NuGet](https://img.shields.io/nuget/v/Plumix.Bloc.Core)](https://www.nuget.org/packages/Plumix.Bloc.Core) | [bloc](https://pub.dev/packages/bloc) | preview |
+| `Plumix.Slang` | [![NuGet](https://img.shields.io/nuget/v/Plumix.Slang)](https://www.nuget.org/packages/Plumix.Slang) | [slang_flutter](https://pub.dev/packages/slang_flutter) | preview |
 | `Plumix.GoogleSignIn` | [![NuGet](https://img.shields.io/nuget/v/Plumix.GoogleSignIn)](https://www.nuget.org/packages/Plumix.GoogleSignIn) | [google_sign_in](https://pub.dev/packages/google_sign_in) | preview |
 | `Plumix.SignInWithApple` | [![NuGet](https://img.shields.io/nuget/v/Plumix.SignInWithApple)](https://www.nuget.org/packages/Plumix.SignInWithApple) | [sign_in_with_apple](https://pub.dev/packages/sign_in_with_apple) | preview |
 | `Plumix.InAppPurchase` | [![NuGet](https://img.shields.io/nuget/v/Plumix.InAppPurchase)](https://www.nuget.org/packages/Plumix.InAppPurchase) | [in_app_purchase](https://pub.dev/packages/in_app_purchase) | preview |
@@ -34,7 +34,7 @@ State management via `InheritedWidget` — a port of Flutter's `provider` packag
 ### Installation
 
 ```
-dotnet add package Plumix.Provider
+dotnet add package Plumix.Provider --prerelease
 ```
 
 ### Usage
@@ -166,6 +166,6 @@ dotnet test src/Plumix.Packages.slnx -c Release
 ## Publishing
 
 Versions live in `src/Versions.props`. Packages are published to NuGet.org automatically when a
-release tag is pushed — `provider-v*`, `bloc-core-v*`, `bloc-v*` or `slang-v*`, matching
-`Versions.props` (symbol packages are pushed alongside). Publishing uses NuGet trusted publishing
+release tag is pushed — `provider-v*`, `bloc-core-v*`, `bloc-v*`, `slang-v*`, `google-sign-in-v*`,
+`sign-in-with-apple-v*` or `in-app-purchase-v*`, matching `Versions.props` (symbol packages are pushed alongside). Publishing uses NuGet trusted publishing
 (OIDC); the only secret is `NUGET_USER`.

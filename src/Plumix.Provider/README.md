@@ -7,7 +7,7 @@ State management for [Plumix](https://github.com/Plumix-Net/Plumix) via `Inherit
 ## Installation
 
 ```
-dotnet add package Plumix.Provider
+dotnet add package Plumix.Provider --prerelease
 ```
 
 ## Core concepts
