@@ -7,15 +7,29 @@
     <PackageId>Plumix.SignInWithApple</PackageId>
     <!-- Versioned after the sign_in_with_apple pub package it ports (Versions.props). -->
     <Version>$(PlumixSignInWithAppleVersion)</Version>
-    <PackageTags>apple;sign-in;authentication;ios;flutter;dotnet;plumix</PackageTags>
-    <Description>A port of Flutter's sign_in_with_apple plugin for Plumix and .NET mobile apps: SignInWithApple.GetAppleIDCredentialAsync shows Apple's native sheet (ASAuthorizationController) and returns the identity token and authorization code for your backend.</Description>
+    <PackageTags>apple;sign-in;authentication;android;ios;flutter;dotnet;plumix</PackageTags>
+    <Description>A port of Flutter's sign_in_with_apple plugin for Plumix: Apple's native sheet (ASAuthorizationController) and Keychain passwords on iOS, Apple's web flow in a Custom Tab on Android, and the SignInWithAppleButton widget. Returns the identity token and authorization code for your backend.</Description>
+    <!-- Unlike the other platform plugins this one has widgets (SignInWithAppleButton is a CupertinoButton), so it
+         overrides PlatformPlugin.props and depends on Plumix and Plumix.Cupertino. -->
+    <UsesPlumix>true</UsesPlumix>
+    <!-- The package has no Android resources; without this AndroidX's bring a public Resource class into the API. -->
+    <AndroidGenerateResourceDesigner>false</AndroidGenerateResourceDesigner>
   </PropertyGroup>
 
-  <!-- Android has no Apple sign-in of its own (the Dart package's web flow is not ported): the Android build is the
-       unsupported one. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Plumix.SignInWithApple.Tests" />
+  </ItemGroup>
+
+  <!-- Plumix.Cupertino switches between NuGet and the sibling repo as Plumix does (Directory.Build.props). -->
+  <ItemGroup Condition="'$(UsePlumixLocal)' != 'true'">
+    <PackageReference Include="Plumix.Cupertino" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePlumixLocal)' == 'true'">
+    <ProjectReference Include="$([System.IO.Path]::GetDirectoryName('$(_PlumixCsproj)'))/../Plumix.Cupertino/Plumix.Cupertino.csproj" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(_PlumixPlatform)' == 'android'">
-    <Compile Include="Unsupported/**" />
-    <None Remove="Unsupported/**" />
+    <PackageReference Include="Xamarin.AndroidX.Browser" />
   </ItemGroup>
 
 </Project>

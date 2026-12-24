@@ -1,4 +1,4 @@
-// Dart parity source (reference): pub.dev/packages/slang + slang_flutter (approximate)
+// Dart parity source (reference): pub.dev/packages/slang 4.19.0 (BaseAppLocaleUtils, BaseTranslations)
 
 using System.ComponentModel;
 using System.Globalization;

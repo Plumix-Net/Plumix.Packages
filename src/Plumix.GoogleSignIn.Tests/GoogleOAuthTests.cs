@@ -81,8 +81,8 @@ public class GoogleOAuthTests
     public void ReadTokenResponse_ReadsTokens()
     {
         var tokens = GoogleOAuth.ReadTokenResponse(200,
-            """{"access_token":"at","expires_in":3599,"refresh_token":"rt","id_token":"a.b.c","token_type":"Bearer"}""");
-        Assert.Equal(new TokenResponse("a.b.c", "at", "rt"), tokens);
+            """{"access_token":"at","expires_in":3599,"refresh_token":"rt","id_token":"a.b.c","token_type":"Bearer","scope":"openid s1","server_code":"sc"}""");
+        Assert.Equal(new TokenResponse("at", "a.b.c", "rt", 3599, "openid s1", "sc"), tokens);
     }
 
     [Fact]
@@ -91,9 +91,24 @@ public class GoogleOAuthTests
         var e = Assert.Throws<GoogleSignInException>(() =>
             GoogleOAuth.ReadTokenResponse(401, """{"error":"invalid_client"}"""));
         Assert.Equal(GoogleSignInExceptionCode.ClientConfigurationError, e.Code);
+        Assert.Equal("invalid_client", e.Details);
 
         e = Assert.Throws<GoogleSignInException>(() => GoogleOAuth.ReadTokenResponse(200, """{"access_token":"at"}"""));
         Assert.Equal(GoogleSignInExceptionCode.UnknownError, e.Code);
+    }
+
+    [Fact]
+    public void ReadTokenResponse_ARefreshMayCarryNoIdToken() =>
+        Assert.Equal(new TokenResponse("at", null),
+            GoogleOAuth.ReadTokenResponse(200, """{"access_token":"at"}""", requireIdToken: false));
+
+    [Fact]
+    public async Task Forms_CarryTheServerClientIdAsAudience()
+    {
+        using var with = GoogleOAuth.CodeExchange(ClientId, "c", "v", "web");
+        Assert.Equal("web", GoogleOAuth.ParseQuery(await with.ReadAsStringAsync())["audience"]);
+        using var without = GoogleOAuth.Refresh(ClientId, "rt");
+        Assert.DoesNotContain("audience", GoogleOAuth.ParseQuery(await without.ReadAsStringAsync()).Keys);
     }
 
     [Fact]

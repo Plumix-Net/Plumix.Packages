@@ -14,6 +14,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\Testing\*.cs" LinkBase="Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Plumix.Provider\Plumix.Provider.csproj" />
   </ItemGroup>
 

@@ -1,7 +1,5 @@
 // Dart parity source (reference): pub.dev/packages/in_app_purchase_platform_interface 1.4.1, lib/src/types/*.dart and
-// lib/src/errors/*.dart; in_app_purchase_android 0.5.5 lib/src/types (GooglePlayProductDetails,
-// GooglePlayPurchaseDetails, GooglePlayPurchaseParam); in_app_purchase_storekit 0.4.16 lib/src/types
-// (AppStoreProductDetails, AppStorePurchaseDetails) (approximate)
+// lib/src/errors/*.dart (approximate). The stores' own types are in GooglePlay/ and AppStore/.
 
 namespace Plumix.InAppPurchase;
 
@@ -39,7 +37,7 @@ public class ProductDetails
     /// <summary>The ISO 4217 currency code.</summary>
     public string CurrencyCode { get; }
 
-    /// <summary>The currency symbol, when the platform gives it.</summary>
+    /// <summary>The currency symbol, or the currency code when the locale has none.</summary>
     public string CurrencySymbol { get; }
 }
 
@@ -62,62 +60,6 @@ public enum SubscriptionPeriodUnit
 
     /// <summary>Years.</summary>
     Year
-}
-
-/// <summary>
-/// An App Store product (StoreKit's <c>SKProduct</c>). Equivalent to <c>AppStoreProductDetails</c>.
-/// </summary>
-public sealed class AppStoreProductDetails(string id, string title, string description, string price, double rawPrice,
-    string currencyCode, string currencySymbol, SubscriptionPeriod? subscriptionPeriod)
-    : ProductDetails(id, title, description, price, rawPrice, currencyCode, currencySymbol)
-{
-    /// <summary>The renewal period of an auto-renewable subscription; null for other products.</summary>
-    public SubscriptionPeriod? SubscriptionPeriod { get; } = subscriptionPeriod;
-
-    /// <summary>The platform product (an <c>SKProduct</c> on iOS).</summary>
-    internal object? Native { get; init; }
-}
-
-/// <summary>The kind of a Google Play product.</summary>
-public enum ProductType
-{
-    /// <summary>A one-time product (<c>inapp</c>).</summary>
-    InApp,
-
-    /// <summary>A subscription (<c>subs</c>).</summary>
-    Subs
-}
-
-/// <summary>
-/// A Google Play product. A subscription comes once per offer (base plan and its offers), each with its
-/// <see cref="OfferToken"/>; the price is the offer's first pricing phase. Equivalent to
-/// <c>GooglePlayProductDetails</c>.
-/// </summary>
-public sealed class GooglePlayProductDetails(string id, string title, string description, string price,
-    double rawPrice, string currencyCode, string currencySymbol, ProductType productType, int? subscriptionIndex,
-    string? basePlanId, string? offerId, string? offerToken, SubscriptionPeriod? subscriptionPeriod)
-    : ProductDetails(id, title, description, price, rawPrice, currencyCode, currencySymbol)
-{
-    /// <summary>One-time product or subscription.</summary>
-    public ProductType ProductType { get; } = productType;
-
-    /// <summary>The index of the offer among the subscription's offers; null for a one-time product.</summary>
-    public int? SubscriptionIndex { get; } = subscriptionIndex;
-
-    /// <summary>The subscription's base plan.</summary>
-    public string? BasePlanId { get; } = basePlanId;
-
-    /// <summary>The offer on the base plan, when this is one (a trial, an introductory price).</summary>
-    public string? OfferId { get; } = offerId;
-
-    /// <summary>The token that buys this offer.</summary>
-    public string? OfferToken { get; } = offerToken;
-
-    /// <summary>The billing period of the offer's last (recurring) pricing phase.</summary>
-    public SubscriptionPeriod? SubscriptionPeriod { get; } = subscriptionPeriod;
-
-    /// <summary>The platform product (a <c>ProductDetails</c> of Play Billing).</summary>
-    internal object? Native { get; init; }
 }
 
 /// <summary>The answer of a product query. Equivalent to <c>ProductDetailsResponse</c>.</summary>
@@ -156,6 +98,8 @@ public sealed record PurchaseVerificationData(string LocalVerificationData, stri
 /// <summary>A purchase, as the purchase stream reports it. Equivalent to <c>PurchaseDetails</c>.</summary>
 public class PurchaseDetails
 {
+    private PurchaseStatus _status;
+
     /// <summary>Creates the details.</summary>
     public PurchaseDetails(string? purchaseID, string productID, PurchaseVerificationData verificationData,
         string? transactionDate, PurchaseStatus status)
@@ -164,7 +108,7 @@ public class PurchaseDetails
         ProductID = productID;
         VerificationData = verificationData;
         TransactionDate = transactionDate;
-        Status = status;
+        _status = status;
     }
 
     /// <summary>The store's id of the purchase (App Store: the transaction id; Play: the order id).</summary>
@@ -180,58 +124,25 @@ public class PurchaseDetails
     public string? TransactionDate { get; }
 
     /// <summary>Where the purchase stands.</summary>
-    public PurchaseStatus Status { get; set; }
+    public virtual PurchaseStatus Status
+    {
+        get => _status;
+        set => _status = value;
+    }
 
-    /// <summary>The error, when <see cref="Status"/> is <see cref="PurchaseStatus.Error"/>.</summary>
+    /// <summary>
+    /// The error, when <see cref="Status"/> is <see cref="PurchaseStatus.Error"/>; the stores also describe a
+    /// <see cref="PurchaseStatus.Canceled"/> purchase here, so test the status, not this property.
+    /// </summary>
     public IAPError? Error { get; set; }
 
     /// <summary>
     /// Whether <see cref="InAppPurchase.CompletePurchaseAsync"/> must still be called: the App Store finishes the
-    /// transaction then, Play acknowledges it (unacknowledged Play purchases are refunded after three days).
+    /// transaction then, Play acknowledges it (unacknowledged Play purchases are refunded after three days). False for
+    /// a <see cref="PurchaseStatus.Pending"/> purchase, which neither store lets complete (Dart's Android implementation
+    /// reports true), and after the purchase was completed or consumed (Dart keeps true).
     /// </summary>
     public bool PendingCompletePurchase { get; set; }
-}
-
-/// <summary>An App Store purchase (an <c>SKPaymentTransaction</c>). Equivalent to <c>AppStorePurchaseDetails</c>.</summary>
-public sealed class AppStorePurchaseDetails(string? purchaseID, string productID,
-    PurchaseVerificationData verificationData, string? transactionDate, PurchaseStatus status,
-    string? originalTransactionId, string? applicationUsername)
-    : PurchaseDetails(purchaseID, productID, verificationData, transactionDate, status)
-{
-    /// <summary>The original purchase's transaction id (renewals and restores point to it).</summary>
-    public string? OriginalTransactionId { get; } = originalTransactionId;
-
-    /// <summary>The payment's application username (a UUID becomes <c>appAccountToken</c> on the server).</summary>
-    public string? ApplicationUsername { get; } = applicationUsername;
-
-    /// <summary>The platform transaction (an <c>SKPaymentTransaction</c>).</summary>
-    internal object? Native { get; init; }
-}
-
-/// <summary>A Google Play purchase. Equivalent to <c>GooglePlayPurchaseDetails</c>.</summary>
-public sealed class GooglePlayPurchaseDetails(string? purchaseID, string productID,
-    PurchaseVerificationData verificationData, string? transactionDate, PurchaseStatus status,
-    string purchaseToken, bool isAcknowledged, bool isAutoRenewing, string? obfuscatedAccountId, string originalJson,
-    string signature)
-    : PurchaseDetails(purchaseID, productID, verificationData, transactionDate, status)
-{
-    /// <summary>The token the Play Developer API knows the purchase by.</summary>
-    public string PurchaseToken { get; } = purchaseToken;
-
-    /// <summary>Whether it was acknowledged (by the app or the server).</summary>
-    public bool IsAcknowledged { get; } = isAcknowledged;
-
-    /// <summary>Whether a subscription renews.</summary>
-    public bool IsAutoRenewing { get; } = isAutoRenewing;
-
-    /// <summary>The account id the purchase was made with (<see cref="PurchaseParam.ApplicationUserName"/>).</summary>
-    public string? ObfuscatedAccountId { get; } = obfuscatedAccountId;
-
-    /// <summary>The purchase as Play's JSON.</summary>
-    public string OriginalJson { get; } = originalJson;
-
-    /// <summary>The signature of <see cref="OriginalJson"/> with the app's license key.</summary>
-    public string Signature { get; } = signature;
 }
 
 /// <summary>What to buy. Equivalent to <c>PurchaseParam</c>.</summary>
@@ -255,31 +166,33 @@ public class PurchaseParam
     public string? ApplicationUserName { get; }
 }
 
-/// <summary>A Google Play purchase with an explicit offer. Equivalent to <c>GooglePlayPurchaseParam</c>.</summary>
-public sealed class GooglePlayPurchaseParam(ProductDetails productDetails, string? applicationUserName = null,
-    string? offerToken = null) : PurchaseParam(productDetails, applicationUserName)
-{
-    /// <summary>The offer to buy; defaults to the <see cref="GooglePlayProductDetails.OfferToken"/>.</summary>
-    public string? OfferToken { get; } = offerToken;
-}
-
 /// <summary>An error the store reported. Equivalent to <c>IAPError</c>.</summary>
 /// <param name="Source">Which store.</param>
 /// <param name="Code">The store's code.</param>
 /// <param name="Message">The store's message.</param>
 /// <param name="Details">More, when there is.</param>
-public sealed record IAPError(string Source, string Code, string Message, object? Details = null);
+public sealed record IAPError(string Source, string Code, string Message, object? Details = null)
+{
+    /// <inheritdoc/>
+    public override string ToString() =>
+        $"IAPError(code: {Code}, source: {Source}, message: {Message}, details: {Details ?? "null"})";
+}
 
-/// <summary>A failed store call. Equivalent to <c>InAppPurchaseException</c>.</summary>
+/// <summary>
+/// A failed store call. Equivalent to <c>InAppPurchaseException</c>, and what this port throws where the Dart packages
+/// throw a <c>PlatformException</c> (same code, message and details) or an <c>SKError</c>. Its
+/// <see cref="Exception.Message"/> is Dart's <c>toString()</c>.
+/// </summary>
 public sealed class InAppPurchaseException : Exception
 {
     /// <summary>Creates the exception.</summary>
-    public InAppPurchaseException(string source, string code, string? message = null)
+    public InAppPurchaseException(string source, string code, string? message = null, object? details = null)
         : base($"InAppPurchaseException({code}, {message}, {source})")
     {
         Source = source;
         Code = code;
         Reason = message;
+        Details = details;
     }
 
     /// <summary>Which store.</summary>
@@ -290,4 +203,9 @@ public sealed class InAppPurchaseException : Exception
 
     /// <summary>The store's message.</summary>
     public string? Reason { get; }
+
+    /// <summary>More, when there is: a failed App Store restore puts its <see cref="SKError"/> here.</summary>
+    public object? Details { get; }
+
+    internal IAPError ToError() => new(Source, Code, Reason ?? "", Details);
 }

@@ -1,130 +1,133 @@
-using System.ComponentModel;
-using System.Globalization;
-using Xunit;
+// Dart parity source (reference): pub.dev/packages/slang 4.19.0 (src/api/singleton.dart); it has no tests of its own
+// for switching
 
-// Dart parity source (reference): pub.dev/packages/slang — LocaleSettings fallback behavior
-//
-// Widget-tree behavior (TranslationProvider rebuilds on a switch) is not covered here:
-// mounting a tree requires internal Plumix.Element APIs that are not exposed to external
-// assemblies. These tests cover the publicly observable locale-resolution contracts.
+using System.Globalization;
+using Plumix.UI;
+using Plumix.Widgets;
+using Xunit;
+using Settings = Plumix.Slang.LocaleSettings<
+    Plumix.Slang.Tests.Fake<Plumix.Slang.Tests.LocaleTest.EnglishAndGerman>>;
 
 namespace Plumix.Slang.Tests;
 
-/// <summary>Stand-in for a Slang.Net generated translations class.</summary>
-public sealed class FakeTranslations : ITranslations<FakeTranslations>, INotifyPropertyChanged
-{
-    private static readonly CultureInfo EnUs = new("en-US");
-    private static readonly CultureInfo RuRu = new("ru-RU");
-    private static readonly FakeTranslations Shared = new();
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public static CultureInfo? LastRequestedCulture { get; private set; }
-
-    public static bool LastRequestedUiOnly { get; private set; }
-
-    public static FakeTranslations CurrentTranslations => Shared;
-
-    public static INotifyPropertyChanged ChangeSource => Shared;
-
-    public static CultureInfo BaseCulture => RuRu;
-
-    public static IReadOnlyList<CultureInfo> SupportedCultures => [EnUs, RuRu];
-
-    public static void SetCulture(CultureInfo culture, bool uiOnly = false)
-    {
-        LastRequestedCulture = culture;
-        LastRequestedUiOnly = uiOnly;
-        Shared.PropertyChanged?.Invoke(Shared, new PropertyChangedEventArgs("Root"));
-    }
-}
-
-public sealed class LocaleSettingsTests
+public sealed class LocaleSettingsTests : LocaleTest
 {
     [Fact]
-    public void Resolve_ExactNameWins()
+    public void SetLocale_SwitchesToTheClosestSupportedCulture()
     {
-        var resolved = LocaleSettings<FakeTranslations>.Resolve(new CultureInfo("en-US"));
+        CultureInfo applied = Settings.SetLocale(new CultureInfo("de-AT"));
 
-        Assert.Equal("en-US", resolved.Name);
+        Assert.Equal("de", applied.Name);
+        Assert.Equal("de", Settings.CurrentCulture.Name);
+        Assert.Equal("de", Settings.CurrentTranslations.Title);
+        Assert.Equal("de", CultureInfo.CurrentUICulture.Name);
     }
 
     [Fact]
-    public void Resolve_FallsBackToSameLanguage()
+    public void SetLocaleRaw_TakesTheBaseLocaleForNonsense()
     {
-        var resolved = LocaleSettings<FakeTranslations>.Resolve(new CultureInfo("en-GB"));
+        Settings.SetLocaleRaw("de");
 
-        Assert.Equal("en-US", resolved.Name);
+        Assert.Equal("en", Settings.SetLocaleRaw("  ").Name);
     }
 
     [Fact]
-    public void Resolve_FallsBackToBaseCultureWhenLanguageIsUnknown()
+    public void SetLocale_LeavesFormattingAloneUnlessAskedTo()
     {
-        var resolved = LocaleSettings<FakeTranslations>.Resolve(new CultureInfo("fr-FR"));
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        Settings.SetLocaleRaw("de");
+        Assert.Equal(CultureInfo.InvariantCulture, CultureInfo.CurrentCulture);
 
-        Assert.Equal(LocaleSettings<FakeTranslations>.BaseCulture.Name, resolved.Name);
+        Settings.SetLocaleRaw("de", uiOnly: false);
+        Assert.Equal("de", CultureInfo.CurrentCulture.Name);
     }
 
     [Fact]
-    public void IsSupported_OnlyMatchesExactNames()
+    public async Task SetLocale_AfterAnAwaitLastsBeyondTheMethod()
     {
-        Assert.True(LocaleSettings<FakeTranslations>.IsSupported(new CultureInfo("ru-RU")));
-        Assert.False(LocaleSettings<FakeTranslations>.IsSupported(new CultureInfo("ru")));
+        await SwitchAsync();
+
+        Assert.Equal("de", Settings.CurrentCulture.Name);
+        Assert.Equal("de", Settings.CurrentTranslations.Title);
+
+        static async Task SwitchAsync()
+        {
+            await Task.Yield();
+            Settings.SetLocaleRaw("de");
+        }
     }
 
     [Fact]
-    public void SetLocale_PassesResolvedCultureToGeneratedSetter()
+    public void GetTranslations_DoesNotSwitch()
     {
-        var applied = LocaleSettings<FakeTranslations>.SetLocale(new CultureInfo("en-GB"));
-
-        Assert.Equal("en-US", applied.Name);
-        Assert.Equal("en-US", FakeTranslations.LastRequestedCulture?.Name);
+        Assert.Equal("de", Settings.GetTranslations(new CultureInfo("de")).Title);
+        Assert.Equal("en", Settings.CurrentTranslations.Title);
+        Assert.Equal("en", CultureInfo.CurrentUICulture.Name);
     }
 
     [Fact]
-    public void SetLocale_DefaultsToUiOnly()
+    public void LocaleStream_TellsChangesOnly()
     {
-        LocaleSettings<FakeTranslations>.SetLocale(new CultureInfo("ru-RU"));
-        Assert.True(FakeTranslations.LastRequestedUiOnly);
+        List<string> seen = [];
+        using (Settings.LocaleStream.Subscribe(new Recorder(seen)))
+        {
+            Assert.Empty(seen);
+            Settings.SetLocaleRaw("de");
+            Settings.SetLocaleRaw("de-DE");
+            LocaleSettings<Fake<OtherPackage>>.SetLocaleRaw("en");
+        }
 
-        LocaleSettings<FakeTranslations>.SetLocale(new CultureInfo("ru-RU"), uiOnly: false);
-        Assert.False(FakeTranslations.LastRequestedUiOnly);
+        Settings.SetLocaleRaw("de");
+
+        Assert.Equal(["de", "en"], seen);
     }
 
     [Fact]
-    public void SetLocaleRaw_AcceptsCultureNames()
+    public void ListenToDeviceLocale_IsOnAfterUseDeviceLocaleOnly()
     {
-        var applied = LocaleSettings<FakeTranslations>.SetLocaleRaw("ru");
+        Settings.UseDeviceLocale();
+        Assert.True(Settings.ListenToDeviceLocale);
 
-        Assert.Equal("ru-RU", applied.Name);
+        Settings.SetLocaleRaw("de", listenToDeviceLocale: null);
+        Assert.True(Settings.ListenToDeviceLocale);
+
+        Settings.SetLocaleRaw("de");
+        Assert.False(Settings.ListenToDeviceLocale);
     }
 
     [Fact]
-    public void SetLocale_NotifiesTheChangeSource()
+    public void UseDeviceLocale_TakesTheLanguagesOfTheDevice()
     {
-        var notifications = 0;
-        void OnChanged(object? sender, PropertyChangedEventArgs e) => notifications++;
-
-        FakeTranslations.ChangeSource.PropertyChanged += OnChanged;
+        PlatformDispatcher.Instance.UpdateLocales([new Locale("fr", "FR"), new Locale("de", "AT")]);
         try
         {
-            LocaleSettings<FakeTranslations>.SetLocale(new CultureInfo("en-US"));
+            Assert.Equal("de", Settings.FindDeviceLocale().Name);
+            Assert.Equal("de", Settings.UseDeviceLocale().Name);
         }
         finally
         {
-            FakeTranslations.ChangeSource.PropertyChanged -= OnChanged;
+            PlatformDispatcher.Instance.UpdateLocales([]);
         }
-
-        Assert.Equal(1, notifications);
     }
 
     [Fact]
-    public void SetLocale_RejectsNull()
-        => Assert.Throws<ArgumentNullException>(
-            () => LocaleSettings<FakeTranslations>.SetLocale(null!));
+    public void Arguments_AreChecked()
+    {
+        Assert.Throws<ArgumentNullException>(static () => Settings.SetLocale(null!));
+        Assert.Throws<ArgumentNullException>(static () => Settings.SetLocaleRaw(null!));
+        Assert.Throws<ArgumentNullException>(static () => Settings.LocaleStream.Subscribe(null!));
+    }
 
-    [Fact]
-    public void SetLocaleRaw_RejectsBlankNames()
-        => Assert.Throws<ArgumentException>(
-            () => LocaleSettings<FakeTranslations>.SetLocaleRaw("  "));
+    private sealed class Recorder(List<string> seen) : IObserver<CultureInfo>
+    {
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void OnNext(CultureInfo value) => seen.Add(value.Name);
+    }
 }

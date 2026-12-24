@@ -1,6 +1,5 @@
 // The OAuth 2.0 for native apps flow the GoogleSignIn iOS SDK runs through AppAuth (RFC 8252, PKCE RFC 7636):
-// google_sign_in_ios → GoogleSignIn-iOS GIDSignIn.m. Platform-free so it is tested on plain .NET; the iOS
-// implementation drives it through ASWebAuthenticationSession.
+// google_sign_in_ios → GoogleSignIn-iOS GIDSignIn.m. Platform-free so it is tested on plain .NET; GidSignIn drives it.
 
 using System.Security.Cryptography;
 using System.Text;
@@ -101,47 +100,70 @@ internal static class GoogleOAuth
         return code;
     }
 
-    /// <summary>The form of the code exchange.</summary>
-    public static FormUrlEncodedContent CodeExchange(string clientId, string code, string verifier) => new(
-    [
+    /// <summary>
+    /// The form of the code exchange. With a server client id as the <c>audience</c>, as GIDSignIn sends it, the answer
+    /// also carries a <c>server_code</c> for the backend.
+    /// </summary>
+    public static FormUrlEncodedContent CodeExchange(string clientId, string code, string verifier,
+        string? serverClientId = null) => Form(serverClientId,
         new("grant_type", "authorization_code"),
         new("client_id", clientId),
         new("code", code),
         new("code_verifier", verifier),
-        new("redirect_uri", RedirectUri(clientId))
-    ]);
+        new("redirect_uri", RedirectUri(clientId)));
 
     /// <summary>The form of a refresh.</summary>
-    public static FormUrlEncodedContent Refresh(string clientId, string refreshToken) => new(
-    [
-        new("grant_type", "refresh_token"),
-        new("client_id", clientId),
-        new("refresh_token", refreshToken)
-    ]);
+    public static FormUrlEncodedContent Refresh(string clientId, string refreshToken, string? serverClientId = null) =>
+        Form(serverClientId,
+            new("grant_type", "refresh_token"),
+            new("client_id", clientId),
+            new("refresh_token", refreshToken));
 
-    /// <summary>Reads a token endpoint answer; throws a <see cref="GoogleSignInException"/> for an error answer.</summary>
-    public static TokenResponse ReadTokenResponse(int status, string body)
+    /// <summary>The form of a revocation.</summary>
+    public static FormUrlEncodedContent Revocation(string token) => Form(null,
+        new KeyValuePair<string, string>("token", token));
+
+    /// <summary>
+    /// The error of an endpoint's error answer (<c>invalid_grant</c>: the refresh token was revoked or has expired).
+    /// </summary>
+    public static string? ReadError(string body)
     {
         using var json = Parse(body);
-        var root = json?.RootElement;
+        return json?.RootElement is { ValueKind: JsonValueKind.Object } root ? String(root, "error") : null;
+    }
 
+    /// <summary>
+    /// Reads a token endpoint answer; throws a <see cref="GoogleSignInException"/> for an error answer, the endpoint's
+    /// error code in its details.
+    /// </summary>
+    public static TokenResponse ReadTokenResponse(int status, string body, bool requireIdToken = true)
+    {
         if (status is < 200 or > 299)
         {
-            var error = root is { ValueKind: JsonValueKind.Object } r && r.TryGetProperty("error", out var e)
-                ? e.GetString()
-                : null;
+            var error = ReadError(body);
             throw new GoogleSignInException(
                 error is "invalid_client" or "unauthorized_client"
                     ? GoogleSignInExceptionCode.ClientConfigurationError
                     : GoogleSignInExceptionCode.UnknownError,
-                $"Google's token endpoint answered {status} {error}.");
+                $"Google's token endpoint answered {status} {error}.", error);
         }
 
-        if (root is not { ValueKind: JsonValueKind.Object } answer || String(answer, "id_token") is not { } idToken)
+        using var json = Parse(body);
+        if (json?.RootElement is not { ValueKind: JsonValueKind.Object } answer
+            || String(answer, "access_token") is not { } accessToken)
+            throw new GoogleSignInException(GoogleSignInExceptionCode.UnknownError,
+                "Google's token endpoint returned no access token.");
+
+        var idToken = String(answer, "id_token");
+        if (idToken is null && requireIdToken)
             throw new GoogleSignInException(GoogleSignInExceptionCode.UnknownError,
                 "Google's token endpoint returned no ID token.");
 
-        return new TokenResponse(idToken, String(answer, "access_token"), String(answer, "refresh_token"));
+        return new TokenResponse(accessToken, idToken, String(answer, "refresh_token"),
+            answer.TryGetProperty("expires_in", out var expiresIn) && expiresIn.ValueKind == JsonValueKind.Number
+                ? expiresIn.GetDouble()
+                : 0,
+            String(answer, "scope"), String(answer, "server_code"));
     }
 
     /// <summary>The user an ID token names, from its payload (the token's signature is the backend's to check).</summary>
@@ -171,6 +193,13 @@ internal static class GoogleOAuth
         return result;
     }
 
+    private static FormUrlEncodedContent Form(string? audience, params List<KeyValuePair<string, string>> fields)
+    {
+        if (audience is not null)
+            fields.Add(new("audience", audience));
+        return new FormUrlEncodedContent(fields);
+    }
+
     private static string Encode(IEnumerable<(string Key, string Value)> query) =>
         string.Join('&', query.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"));
 
@@ -194,10 +223,18 @@ internal static class GoogleOAuth
 }
 
 /// <summary>What the token endpoint answered.</summary>
-internal sealed record TokenResponse(string IdToken, string? AccessToken, string? RefreshToken);
+/// <param name="AccessToken">The access token.</param>
+/// <param name="IdToken">The ID token.</param>
+/// <param name="RefreshToken">The refresh token; a refresh returns none, the old one stays.</param>
+/// <param name="ExpiresIn">The access token's lifetime in seconds.</param>
+/// <param name="Scope">The scopes granted, separated by spaces.</param>
+/// <param name="ServerCode">The backend's auth code, when an audience was sent.</param>
+internal sealed record TokenResponse(string AccessToken, string? IdToken, string? RefreshToken = null,
+    double ExpiresIn = 0, string? Scope = null, string? ServerCode = null);
 
 /// <summary>The claims of an ID token the app reads (not verified: that is the backend's job).</summary>
-internal sealed record IdTokenClaims(string? Subject, string? Email, string? Name, string? Picture)
+internal sealed record IdTokenClaims(string? Subject, string? Email, string? Name, string? Picture,
+    DateTimeOffset? Expiration)
 {
     public static IdTokenClaims Read(string jwt)
     {
@@ -212,7 +249,11 @@ internal sealed record IdTokenClaims(string? Subject, string? Email, string? Nam
         {
             using var json = JsonDocument.Parse(Convert.FromBase64String(payload));
             var root = json.RootElement;
-            return new IdTokenClaims(Get(root, "sub"), Get(root, "email"), Get(root, "name"), Get(root, "picture"));
+            return new IdTokenClaims(Get(root, "sub"), Get(root, "email"), Get(root, "name"), Get(root, "picture"),
+                root.ValueKind == JsonValueKind.Object && root.TryGetProperty("exp", out var exp)
+                    && exp.ValueKind == JsonValueKind.Number && exp.TryGetInt64(out var seconds)
+                    ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+                    : null);
         }
         catch (Exception e) when (e is FormatException or JsonException)
         {

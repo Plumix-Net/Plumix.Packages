@@ -1,4 +1,4 @@
-// Dart parity source (reference): pub.dev/packages/slang_flutter — context.t (approximate)
+// Dart parity source (reference): pub.dev/packages/slang_flutter 4.19.0 (context.t of the generated code)
 
 using System.Globalization;
 using Plumix.Widgets;

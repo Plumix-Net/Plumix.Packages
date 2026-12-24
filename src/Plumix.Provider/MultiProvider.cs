@@ -1,4 +1,4 @@
-// Dart parity source (reference): pub.dev/packages/provider (approximate)
+// Dart parity source (reference): pub.dev/packages/provider 6.1.5 (MultiProvider in src/provider.dart)
 
 using Plumix.Foundation;
 using Plumix.Widgets;
@@ -6,52 +6,63 @@ using Plumix.Widgets;
 namespace Plumix.Provider;
 
 /// <summary>
-/// Stacks multiple provider widgets, removing the need to nest them manually.
-///
-/// Equivalent to Flutter's <c>MultiProvider</c>.
-///
-/// Each factory in <c>providers</c> receives the next widget as its child,
-/// building the nesting from bottom to top.
-///
-/// Usage:
+/// Merges multiple providers into a single linear list, so they need not be nested by hand; the first one is the
+/// outermost, and each can read those before it. Dart's <c>MultiProvider</c>.
+/// </summary>
+/// <remarks>
 /// <code>
 /// new MultiProvider(
-///     child: new MyApp(),
 ///     providers:
 ///     [
-///         child => new ChangeNotifierProvider&lt;CounterModel&gt;(_counter, child),
-///         child => new ChangeNotifierProvider&lt;ThemeModel&gt;(_theme, child),
-///         child => new Provider&lt;AppConfig&gt;(_config, child),
-///     ])
+///         new Provider&lt;ApiClient&gt;(create: _ =&gt; new ApiClient()),
+///         new ChangeNotifierProvider&lt;Cart&gt;(create: context =&gt; new Cart(context.Read&lt;ApiClient&gt;())),
+///     ],
+///     child: new MyApp())
 /// </code>
-/// </summary>
-public sealed class MultiProvider : StatelessWidget
+/// </remarks>
+public class MultiProvider : Nested
 {
-    private readonly Widget _child;
-    private readonly IReadOnlyList<Func<Widget, Widget>> _providers;
-
-    /// <summary>
-    /// Creates the widget.
-    /// </summary>
-    /// <param name="child">The innermost subtree.</param>
-    /// <param name="providers">Provider factories, outermost first.</param>
+    /// <summary>Creates the widget.</summary>
+    /// <param name="providers">The providers, outermost first; at least one.</param>
+    /// <param name="child">The subtree that gains access to all of them.</param>
+    /// <param name="builder">Builds the subtree with a context that can already read all of them.</param>
     /// <param name="key">The widget key.</param>
-    public MultiProvider(Widget child, IReadOnlyList<Func<Widget, Widget>> providers, Key? key = null)
-        : base(key)
+    public MultiProvider(
+        IReadOnlyList<ISingleChildWidget> providers,
+        Widget? child = null,
+        TransitionBuilder? builder = null,
+        Key? key = null)
+        : base(
+            Collapse(providers),
+            builder is null ? child : new Builder(context => builder(context, child)),
+            key)
     {
-        _child = child;
-        _providers = providers;
     }
 
-    /// <inheritdoc />
-    public override Widget Build(BuildContext context)
+    /// <summary>
+    /// Builds the leading <see cref="InheritedProvider{T}"/>s in one step: they need no element of their own, which
+    /// halves the depth of the tree.
+    /// </summary>
+    private static IReadOnlyList<ISingleChildWidget> Collapse(IReadOnlyList<ISingleChildWidget> providers)
     {
-        var current = _child;
-        for (var i = _providers.Count - 1; i >= 0; i--)
+        ArgumentNullException.ThrowIfNull(providers);
+        List<IInheritedProvider> leading = [.. providers.TakeWhile(static item => item is IInheritedProvider)
+            .Cast<IInheritedProvider>()];
+        if (leading.Count == 0)
         {
-            current = _providers[i](current);
+            return providers;
         }
 
-        return current;
+        var collapsed = new SingleChildBuilder((_, child) =>
+        {
+            Widget? current = child;
+            for (int i = leading.Count - 1; i >= 0; i--)
+            {
+                current = leading[i].BuildProvider(current, ((Widget)leading[i]).Key);
+            }
+
+            return current!;
+        });
+        return [collapsed, .. providers.Skip(leading.Count)];
     }
 }

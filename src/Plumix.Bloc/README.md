@@ -2,31 +2,16 @@
 
 [![NuGet](https://img.shields.io/nuget/v/Plumix.Bloc)](https://www.nuget.org/packages/Plumix.Bloc)
 
-Widgets that make [Plumix.Bloc.Core](https://www.nuget.org/packages/Plumix.Bloc.Core) (`Cubit`, `Bloc`) work with
-[Plumix](https://github.com/Plumix-Net/Plumix) — a port of Flutter's [flutter_bloc](https://pub.dev/packages/flutter_bloc)
-package. Types stay in the `Plumix.Bloc` namespace, so one `using Plumix.Bloc;` covers both packages,
-and referencing this package brings the core with it.
-
-The package version is the version of `flutter_bloc` it ports; `-preview.N` until the port matches it in full.
+Widgets for the blocs and cubits of [Plumix.Bloc.Core](https://www.nuget.org/packages/Plumix.Bloc.Core) in
+[Plumix](https://github.com/Plumix-Net/Plumix) apps: a port of Flutter's
+[flutter_bloc](https://pub.dev/packages/flutter_bloc). It brings the core and
+[Plumix.Provider](https://www.nuget.org/packages/Plumix.Provider) with it.
 
 ## Installation
 
 ```bash
 dotnet add package Plumix.Bloc --prerelease
 ```
-
-## Widgets
-
-| Plumix.Bloc | Flutter equivalent | Description |
-|---|---|---|
-| `BlocProvider<T>` | `BlocProvider<T>` | Provides a Bloc/Cubit to the widget subtree |
-| `RepositoryProvider<T>` | `RepositoryProvider<T>` | Provides plain repositories/values |
-| `BlocBuilder<T, TState>` | `BlocBuilder<T, S>` | Rebuilds UI on state change |
-| `BlocListener<T, TState>` | `BlocListener<T, S>` | Side-effect listener, does not rebuild |
-| `BlocConsumer<T, TState>` | `BlocConsumer<T, S>` | Combines builder + listener |
-| `BlocSelector<T, TState, R>` | `BlocSelector<T, S, R>` | Rebuilds only when a derived slice changes |
-| `MultiBlocProvider` | `MultiBlocProvider` | Stacks multiple `BlocProvider`s |
-| `MultiRepositoryProvider` | `MultiRepositoryProvider` | Stacks multiple `RepositoryProvider`s |
 
 ## Usage
 
@@ -35,12 +20,8 @@ dotnet add package Plumix.Bloc --prerelease
 ```csharp
 using Plumix.Bloc;
 
-public sealed class CounterCubit : Cubit<int>
+public sealed class CounterCubit() : Cubit<int>(0)
 {
-    public CounterCubit() : base(0)
-    {
-    }
-
     public void Increment() => Emit(State + 1);
 }
 ```
@@ -49,33 +30,68 @@ public sealed class CounterCubit : Cubit<int>
 
 ```csharp
 new BlocProvider<CounterCubit>(
-    bloc: new CounterCubit(),
-    child: new AppRoot())
-```
-
-Create-and-own variant (auto-closes on unmount):
-
-```csharp
-new BlocProvider<CounterCubit>(
     create: _ => new CounterCubit(),
-    child: new AppRoot())
+    child: new CounterPage())
 ```
 
-### 3. Build UI from state
+The provider creates the cubit when it is first read (`lazy: false`: at once) and closes it when it leaves the tree. A
+cubit that belongs to someone else, for example when a new route needs it too, is passed as `value:` and not closed:
 
 ```csharp
-new BlocBuilder<CounterCubit, int>(
-    builder: (context, count) =>
-        new Text($"Count: {count}"))
+new BlocProvider<CounterCubit>(value: context.Read<CounterCubit>(), child: new DetailsPage())
 ```
 
-### 4. Read and update in callbacks
+Several providers go into a `MultiBlocProvider`, repositories into a `RepositoryProvider`:
+
+```csharp
+new RepositoryProvider<UserRepository>(
+    create: _ => new UserRepository(),
+    dispose: repository => repository.Dispose(),
+    child: new MultiBlocProvider(
+        providers:
+        [
+            new BlocProvider<AuthBloc>(create: context => new AuthBloc(context.Read<UserRepository>())),
+            new BlocProvider<ThemeCubit>(create: _ => new ThemeCubit()),
+        ],
+        child: new MyApp()))
+```
+
+### 3. Build from the state
+
+```csharp
+new BlocBuilder<CounterCubit, int>(builder: (context, count) => new Text($"Count: {count}"))
+```
+
+### 4. Call it from event handlers
 
 ```csharp
 context.Read<CounterCubit>().Increment();
 ```
 
+`Read`, `Watch` and `Select` come from Plumix.Provider and are in the `Plumix.Widgets` namespace. A widget that calls
+`context.Watch<CounterCubit>()` in `Build` is rebuilt on every state.
+
+## Widgets
+
+| Widget | Purpose |
+|---|---|
+| `BlocProvider<TBloc>`, `MultiBlocProvider` | provide blocs and cubits |
+| `RepositoryProvider<T>`, `MultiRepositoryProvider` | provide everything else the blocs need |
+| `BlocBuilder<TBloc, TState>` | builds from the state; `buildWhen` skips some |
+| `BlocSelector<TBloc, TState, TSelected>` | builds when a part of the state changes |
+| `BlocListener<TBloc, TState>`, `MultiBlocListener` | call a function once per state: navigation, snack bars; `listenWhen` skips some |
+| `BlocConsumer<TBloc, TState>` | a builder and a listener in one |
+
+The builders and listeners find the bloc in the context unless they are given one as `bloc:`.
+
+## Differences from Dart
+
+- Dart's `BlocProvider.value` and `RepositoryProvider.value` are constructors with a `value:` argument.
+- `BlocProvider.of<T>(context)` is `BlocProvider<T>.Of(context)`.
+- `Watch` and `Select` need the concrete bloc type, as in Dart; `Select` takes the bloc:
+  `context.Select((CounterCubit cubit) => cubit.State > 0)`.
+
 ## See also
 
-- [Plumix.Bloc.Core](https://www.nuget.org/packages/Plumix.Bloc.Core) — `Cubit`, `Bloc` and the rest of the core (port of `bloc`)
-- [Plumix.Provider](https://www.nuget.org/packages/Plumix.Provider) — simpler notifier-based state management
+- [Plumix.Bloc.Core](https://www.nuget.org/packages/Plumix.Bloc.Core): cubits, blocs, transformers, observers
+- [Plumix.Provider](https://www.nuget.org/packages/Plumix.Provider): the providers underneath

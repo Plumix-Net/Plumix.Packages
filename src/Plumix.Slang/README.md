@@ -2,34 +2,21 @@
 
 [![NuGet](https://img.shields.io/nuget/v/Plumix.Slang)](https://www.nuget.org/packages/Plumix.Slang)
 
-Context-based translations for [Plumix](https://github.com/Plumix-Net/Plumix) — a port of Flutter's [slang_flutter](https://pub.dev/packages/slang_flutter) widget layer on top of [Slang.Net](https://www.nuget.org/packages/Slang.Net).
-
-Slang.Net generates a static translations class, so reading `Strings.Instance.Root` inside `Build` gives you the strings of whatever culture was active at that moment — and nothing repaints when the culture changes later. `TranslationProvider` puts the active translations into the widget tree, so a locale switch rebuilds every widget that read them.
+Type-safe translations in the widget tree of [Plumix](https://github.com/Plumix-Net/Plumix): a port of Flutter's
+[slang_flutter](https://pub.dev/packages/slang_flutter) on top of the
+[Slang.Net](https://www.nuget.org/packages/Slang.Net) source generator. A switch of the locale rebuilds the widgets that
+read translations.
 
 ## Installation
 
 ```bash
 dotnet add package Plumix.Slang --prerelease
+dotnet add package Slang.Net
 ```
-
-## Core API
-
-| Plumix.Slang | Flutter equivalent | Description |
-|---|---|---|
-| `ITranslations<TSelf>` | generated `AppLocaleUtils` glue | Bridge to the Slang.Net generated class |
-| `TranslationProvider<T>` | `TranslationProvider` | Publishes translations, rebuilds the subtree on switch |
-| `Translations<T>.Of(context)` | `Translations.of(context)` | Reads translations and subscribes to switches |
-| `Translations<T>.ReadOf(context)` | — | Reads without subscribing (event handlers) |
-| `LocaleSettings<T>` | `LocaleSettings` | `SetLocale`, `SetLocaleRaw`, `UseDeviceLocale`, `CurrentCulture` |
-| `context.Translations<T>()` | `context.t` | Shorthand for `Translations<T>.Of(context)` |
 
 ## Usage
 
-### 1. Implement the bridge on the generated class
-
-Slang.Net emits its API as static members, so the contract uses static abstract members — no
-reflection, trimming/AOT safe. Only two members need glue; the rest are already generated with
-matching signatures:
+### 1. Connect the generated class
 
 ```csharp
 using System.ComponentModel;
@@ -44,45 +31,72 @@ public partial class Strings : ITranslations<Strings>
 }
 ```
 
+The other members of the interface are generated. There is no reflection, so trimming and AOT are safe.
+
 ### 2. Wrap the app
 
 ```csharp
-new TranslationProvider<Strings>(
-    child: new MyApp())
+LocaleSettings<Strings>.UseDeviceLocale();
+
+new TranslationProvider<Strings>(child: new MyApp())
 ```
 
-### 3. Read translations through the context
+An app widget takes its locale from the provider:
+
+```csharp
+new MaterialApp(
+    locale: TranslationProvider<Strings>.Of(context).Locale,
+    supportedLocales: LocaleSettings<Strings>.SupportedLocales,
+    home: new HomePage())
+```
+
+### 3. Read translations
 
 ```csharp
 public override Widget Build(BuildContext context)
 {
-    var t = Translations<Strings>.Of(context);   // or context.Translations<Strings>()
+    Strings t = Translations<Strings>.Of(context); // or context.Translations<Strings>()
 
     return new Text(t.App.Title);
 }
 ```
 
-Widgets that keep reading `Strings.Instance.Root` still work — they just will not repaint on a
-switch. Anything that should follow the locale has to go through the context.
+In event handlers `Translations<Strings>.ReadOf(context)` reads without subscribing. `Strings.Instance.Root` still works,
+but nothing is rebuilt.
 
 ### 4. Switch the locale
 
 ```csharp
+LocaleSettings<Strings>.SetLocaleRaw("de");
 LocaleSettings<Strings>.SetLocale(new CultureInfo("en-US"));
-LocaleSettings<Strings>.SetLocaleRaw("ru");
 LocaleSettings<Strings>.UseDeviceLocale();
 ```
 
-Unsupported cultures fall back the same way the generated `Instance.Root` does: exact name, then
-any culture with the same language, then `BaseCulture`. `LocaleSettings<T>.Resolve` exposes that
-mapping, `IsSupported` checks for an exact match.
+After `UseDeviceLocale` the app also follows later changes of the device's languages, until a locale is set explicitly
+(`listenToDeviceLocale: null` keeps following). Call these methods on the UI thread.
 
-By default only `CultureInfo.CurrentUICulture` moves, so number and date formatting keeps following
-the system — pass `uiOnly: false` to switch `CultureInfo.CurrentCulture` as well.
+An unsupported locale is replaced by the closest supported one: the only one of its language, else the one of its
+language and country, else the first of its language, else the first of its country, else the base locale. `Parse`,
+`Resolve`, `ResolveLocaleList` and `FindDeviceLocale` do the same without switching.
 
-Call these from the UI thread: the rebuild they trigger runs synchronously on the caller.
+Numbers and dates keep the format of the system; pass `uiOnly: false` to switch `CultureInfo.CurrentCulture` as well.
+
+The locale is shared by all generated classes: when a package has its own translations and `TranslationProvider`, it
+switches with the app. `LocaleSettings<T>.LocaleStream` reports switches outside of the widget tree.
+
+## Differences from Dart
+
+- This package is the widget layer and the locale settings. What slang's generator does (plurals, contexts, linked
+  translations) is up to Slang.Net. Translation overrides, plural resolvers set at run time and rich text (`TextSpan`)
+  are not available because Slang.Net has nothing to build them on.
+- Locales are `CultureInfo`, as in Slang.Net, instead of a generated `AppLocale` enum; `SupportedLocales` and
+  `TranslationScope<T>.Locale` give Plumix's `Locale`.
+- `t` and `context.t` are `LocaleSettings<T>.CurrentTranslations` and `context.Translations<T>()`: an extension cannot
+  know the generated class.
+- There are no `...Sync` methods and no `loadLocale`: all translations are compiled in, so nothing is loaded.
+- Before the first switch the locale is `CultureInfo.CurrentUICulture`, not the base locale.
 
 ## See also
 
-- [Plumix](https://github.com/Plumix-Net/Plumix) — the core framework
-- [Slang.Net](https://www.nuget.org/packages/Slang.Net) — the translations source generator
+- [Plumix](https://github.com/Plumix-Net/Plumix), the framework
+- [Slang.Net](https://www.nuget.org/packages/Slang.Net), the source generator

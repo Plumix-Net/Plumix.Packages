@@ -2,12 +2,10 @@
 
 [![NuGet](https://img.shields.io/nuget/v/Plumix.Bloc.Core)](https://www.nuget.org/packages/Plumix.Bloc.Core)
 
-Stream-based state management for .NET — a port of Dart's [bloc](https://pub.dev/packages/bloc) package.
-Like the Dart original it has no UI dependency (not even on Plumix); the widget bindings (`BlocProvider`,
-`BlocBuilder`, `BlocListener`, ...) are in [Plumix.Bloc](https://www.nuget.org/packages/Plumix.Bloc),
-the port of `flutter_bloc`. Types use the `Plumix.Bloc` namespace in both packages.
-
-The package version is the version of `bloc` it ports; `-preview.N` until the port matches it in full.
+State management for .NET with blocs and cubits: a port of Dart's [bloc](https://pub.dev/packages/bloc) package,
+with the event transformers of [bloc_concurrency](https://pub.dev/packages/bloc_concurrency). Like the original it
+has no UI dependency. The widgets are in [Plumix.Bloc](https://www.nuget.org/packages/Plumix.Bloc), the port of
+`flutter_bloc`; both packages use the `Plumix.Bloc` namespace.
 
 ## Installation
 
@@ -15,38 +13,95 @@ The package version is the version of `bloc` it ports; `-preview.N` until the po
 dotnet add package Plumix.Bloc.Core --prerelease
 ```
 
-In a Plumix app, add `Plumix.Bloc` instead — it brings this package with it.
+A Plumix app adds `Plumix.Bloc` instead; it brings this package with it.
 
-## Core API
+## Cubit
 
-| Plumix.Bloc.Core | Flutter equivalent | Description |
-|---|---|---|
-| `Cubit<TState>` | `Cubit<State>` | Emits new states directly |
-| `Bloc<TEvent, TState>` | `Bloc<Event, State>` | Event-driven state management |
-| `Change<TState>` | `Change<State>` | State change payload |
-| `Transition<TEvent, TState>` | `Transition<Event, State>` | Event-to-state transition payload |
-| `EventTransformers` | `bloc_concurrency`-style behavior | `Sequential`, `Concurrent`, `Restartable`, `Droppable` |
-
-## Usage
+A cubit has a state and methods that emit new ones:
 
 ```csharp
 using Plumix.Bloc;
 
-public sealed class CounterCubit : Cubit<int>
+public sealed class CounterCubit() : Cubit<int>(0)
 {
-    public CounterCubit() : base(0)
-    {
-    }
-
     public void Increment() => Emit(State + 1);
 }
 
-using var cubit = new CounterCubit();
-using var subscription = cubit.Stream.Subscribe(count => Console.WriteLine(count));
-cubit.Increment();
+await using var cubit = new CounterCubit();
+using IDisposable subscription = cubit.Stream.Subscribe(count => Console.WriteLine(count));
+cubit.Increment(); // 1
 ```
+
+`Stream` is an `IObservable<TState>` of the states after the subscription. A state equal to the current one is not
+emitted, except as the very first one. `CloseAsync` (or `await using`) ends the stream.
+
+## Bloc
+
+A bloc turns events into states. Handlers are registered in the constructor, one per event type:
+
+```csharp
+public abstract record SearchEvent;
+public sealed record QueryChanged(string Text) : SearchEvent;
+public sealed record Cleared : SearchEvent;
+
+public sealed class SearchBloc : Bloc<SearchEvent, IReadOnlyList<string>>
+{
+    public SearchBloc(SearchApi api) : base([])
+    {
+        On<Cleared>((_, emit) => emit.Emit([]));
+        On<QueryChanged>(
+            async (@event, emit) => emit.Emit(await api.FindAsync(@event.Text, emit.CancellationToken)),
+            EventTransformers.Restartable<QueryChanged>());
+    }
+}
+
+bloc.Add(new QueryChanged("plumix"));
+```
+
+A handler listens to a stream with `await emit.ForEachAsync(stream, value => newState)` or `emit.OnEachAsync`.
+
+The transformer decides what happens to an event while the previous one of its type is still being handled:
+
+| `EventTransformers` | Behavior |
+|---|---|
+| `Concurrent` | handles both at the same time; the default |
+| `Sequential` | handles the new one afterwards |
+| `Restartable` | cancels the previous one |
+| `Droppable` | ignores the new one |
+
+`Bloc.Transformer` changes the default. An `EventTransformer<TEvent>` is a delegate over `IObservable`, so a transformer
+of your own, such as a debounce, can be built with System.Reactive.
+
+## Watching
+
+Override `OnChange`, `OnError`, and in a bloc `OnEvent`, `OnTransition` and `OnDone`, to watch one object; set
+`Bloc.Observer` to watch all of them:
+
+```csharp
+public sealed class LoggingObserver : BlocObserver
+{
+    public override void OnChange(BlocBase bloc, IChange change)
+        => Console.WriteLine($"{bloc.GetType().Name}: {change}");
+
+    public override void OnError(BlocBase bloc, Exception error)
+        => Console.WriteLine($"{bloc.GetType().Name}: {error}");
+}
+
+Bloc.Observer = new LoggingObserver();
+```
+
+## Differences from Dart
+
+- Streams are `IObservable<T>`. An error ends an observable, so `onError` of `ForEachAsync` and `OnEachAsync` is called
+  at most once.
+- `emit(state)` in a handler is `emit.Emit(state)`: C# objects are not callable.
+- `close()` is `CloseAsync()`; blocs are also `IAsyncDisposable`. As in Dart, it waits for the running handlers, so with
+  `Sequential` it never completes if a handler never does.
+- An exception in a handler goes to `OnError` and `OnDone`; Dart also reports it to the zone, .NET has none.
+- Adding an event without a handler and registering a handler twice throw in every build, not only in debug.
+- C#-only: `emit.CancellationToken`, and `IStateStreamableSource` without type arguments, which widgets use.
 
 ## See also
 
-- [Plumix.Bloc](https://www.nuget.org/packages/Plumix.Bloc) — widget bindings (port of `flutter_bloc`)
-- [Plumix](https://github.com/Plumix-Net/Plumix) — the Flutter-inspired UI framework
+- [Plumix.Bloc](https://www.nuget.org/packages/Plumix.Bloc), the widgets
+- [Plumix](https://github.com/Plumix-Net/Plumix), the UI framework

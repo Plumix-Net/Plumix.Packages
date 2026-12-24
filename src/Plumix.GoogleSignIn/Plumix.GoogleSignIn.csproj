@@ -8,17 +8,31 @@
     <!-- Versioned after the google_sign_in pub package it ports (Versions.props). -->
     <Version>$(PlumixGoogleSignInVersion)</Version>
     <PackageTags>google;sign-in;oauth;authentication;android;ios;flutter;dotnet;plumix</PackageTags>
-    <Description>A port of Flutter's google_sign_in plugin for Plumix and .NET mobile apps: GoogleSignIn.Instance.AuthenticateAsync gives the user and a Google ID token for your backend — Credential Manager's "Sign in with Google" on Android, Google's OAuth with PKCE in ASWebAuthenticationSession on iOS.</Description>
+    <Description>A port of Flutter's google_sign_in plugin for Plumix and .NET mobile apps: GoogleSignIn.Instance.AuthenticateAsync gives the user and a Google ID token for your backend, its authorization client access tokens and server auth codes for Google API scopes — Credential Manager and Google Identity on Android, Google's OAuth with PKCE in ASWebAuthenticationSession on iOS. With the GoogleUserCircleAvatar widget.</Description>
+    <!-- Unlike the other platform plugins this one has a widget (GoogleUserCircleAvatar is a CircleAvatar), so it
+         overrides PlatformPlugin.props and depends on Plumix and Plumix.Material. -->
+    <UsesPlumix>true</UsesPlumix>
+    <!-- No resources here: without this the Android build alone would have a public (empty) Resource class. -->
+    <AndroidGenerateResourceDesigner>false</AndroidGenerateResourceDesigner>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Plumix.GoogleSignIn.Tests" />
   </ItemGroup>
 
+  <!-- Plumix.Material switches between NuGet and the sibling repo as Plumix does (Directory.Build.props). -->
+  <ItemGroup Condition="'$(UsePlumixLocal)' != 'true'">
+    <PackageReference Include="Plumix.Material" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePlumixLocal)' == 'true'">
+    <ProjectReference Include="$([System.IO.Path]::GetDirectoryName('$(_PlumixCsproj)'))/../Plumix.Material/Plumix.Material.csproj" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(_PlumixPlatform)' == 'android'">
     <PackageReference Include="Xamarin.AndroidX.Credentials" />
     <PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" />
     <PackageReference Include="Xamarin.GoogleAndroid.Libraries.Identity.GoogleId" />
+    <PackageReference Include="Xamarin.GooglePlayServices.Auth" />
   </ItemGroup>
 
 </Project>

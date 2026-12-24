@@ -5,7 +5,7 @@
     <PackageId>Plumix.Provider</PackageId>
     <!-- Versioned after the provider pub package it ports (Versions.props). -->
     <Version>$(PlumixProviderVersion)</Version>
-    <Description>A port of Flutter's provider package for Plumix. State management via InheritedWidget: ChangeNotifierProvider, Consumer, MultiProvider and context.Watch/Read extensions.</Description>
+    <Description>A port of Flutter's provider package for Plumix. Dependency injection and state management via InheritedWidget: Provider, ChangeNotifierProvider, StreamProvider, FutureProvider, ProxyProvider, MultiProvider, Consumer, Selector and context.Watch/Read/Select.</Description>
   </PropertyGroup>
 
 </Project>

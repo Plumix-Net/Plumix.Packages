@@ -1,193 +1,127 @@
-// Dart parity source (reference): pub.dev/packages/flutter_bloc (approximate)
+// Dart parity source (reference): pub.dev/packages/flutter_bloc 9.1.1 (src/bloc_provider.dart)
 
 using Plumix.Foundation;
+using Plumix.Provider;
 using Plumix.Widgets;
 
 namespace Plumix.Bloc;
 
 /// <summary>
-/// Provides a bloc or cubit to the widget subtree so descendants can obtain it via
-/// <see cref="Of"/>, <see cref="ReadOf"/> or the <c>context.Watch</c>/<c>context.Read</c> extensions.
-///
-/// Equivalent to flutter_bloc's <c>BlocProvider&lt;T&gt;</c>.
+/// Provides a bloc or cubit to the widgets below: they get it with <c>context.Read&lt;T&gt;()</c>,
+/// <c>context.Watch&lt;T&gt;()</c> or <see cref="Of"/>. Dart's <c>BlocProvider</c>.
 /// </summary>
-/// <typeparam name="TBloc">The provided bloc/cubit type.</typeparam>
-public sealed class BlocProvider<TBloc> : StatefulWidget where TBloc : class, IBlocBase
+/// <remarks>
+/// <code>
+/// new BlocProvider&lt;CounterCubit&gt;(
+///     create: _ =&gt; new CounterCubit(),
+///     child: new CounterPage())
+/// </code>
+/// </remarks>
+/// <typeparam name="TBloc">The type the bloc is looked up by: the exact type argument, not a base type.</typeparam>
+public class BlocProvider<TBloc> : SingleChildStatelessWidget where TBloc : class, IStateStreamableSource
 {
-    private readonly TBloc? _bloc;
     private readonly Func<BuildContext, TBloc>? _create;
+    private readonly TBloc? _value;
 
-    /// <summary>
-    /// Provides an existing bloc/cubit instance. Ownership remains external; this provider will not dispose it.
-    /// </summary>
-    public BlocProvider(TBloc bloc, Widget child, Key? key = null) : base(key)
-    {
-        _bloc = bloc ?? throw new ArgumentNullException(nameof(bloc));
-        Child = child ?? throw new ArgumentNullException(nameof(child));
-    }
-
-    /// <summary>
-    /// Creates and provides a bloc/cubit instance. The created instance is automatically closed on unmount.
-    /// </summary>
-    public BlocProvider(Func<BuildContext, TBloc> create, Widget child, Key? key = null) : base(key)
+    /// <summary>Creates the bloc, and closes it when the provider leaves the tree.</summary>
+    /// <param name="create">Creates the bloc.</param>
+    /// <param name="child">The widget below; optional only in a <see cref="MultiBlocProvider"/>.</param>
+    /// <param name="lazy">Whether to wait with the creation until the bloc is first read.</param>
+    /// <param name="key">The key of the widget.</param>
+    public BlocProvider(Func<BuildContext, TBloc> create, Widget? child = null, bool lazy = true, Key? key = null)
+        : base(child, key)
     {
         _create = create ?? throw new ArgumentNullException(nameof(create));
-        Child = child ?? throw new ArgumentNullException(nameof(child));
+        Lazy = lazy;
     }
 
-    /// <summary>The subtree that gains access to the bloc.</summary>
-    public Widget Child { get; }
+    /// <summary>
+    /// Provides an existing bloc, for example to a new route, and does not close it. Dart's
+    /// <c>BlocProvider.value</c>. A bloc made for this provider belongs in <c>create</c>.
+    /// </summary>
+    /// <param name="value">The bloc.</param>
+    /// <param name="child">The widget below; optional only in a <see cref="MultiBlocProvider"/>.</param>
+    /// <param name="key">The key of the widget.</param>
+    public BlocProvider(TBloc value, Widget? child = null, Key? key = null) : base(child, key)
+    {
+        _value = value ?? throw new ArgumentNullException(nameof(value));
+        Lazy = true;
+    }
+
+    /// <summary>Whether the bloc is created when it is first read rather than with the provider.</summary>
+    public bool Lazy { get; }
+
+    /// <summary>Gets the bloc from the nearest provider above.</summary>
+    /// <param name="context">The context to look up from.</param>
+    /// <param name="listen">Whether to rebuild the widget of the context on every state.</param>
+    /// <exception cref="FlutterError">There is no such provider.</exception>
+    public static TBloc Of(BuildContext context, bool listen = false)
+    {
+        try
+        {
+            return Provider.Provider.Of<TBloc>(context, listen);
+        }
+        catch (ProviderNotFoundException error) when (error.ValueType == typeof(TBloc))
+        {
+            string name = typeof(TBloc).Name;
+            throw new FlutterError(
+                $"""
+                BlocProvider.Of() called with a context that does not contain a {name}.
+                No ancestor could be found starting from the context that was passed to BlocProvider<{name}>.Of().
+
+                This can happen if the context you used comes from a widget above the BlocProvider.
+
+                The context used was: {context}
+                """);
+        }
+    }
 
     /// <inheritdoc />
-    public override State CreateState() => new BlocProviderState();
-
-    private bool HasCreate => _create is not null;
-    private TBloc ExistingBloc => _bloc ?? throw new InvalidOperationException("Expected an existing bloc instance.");
-    private Func<BuildContext, TBloc> CreateBloc => _create ?? throw new InvalidOperationException("Expected a create delegate.");
-
-    /// <summary>
-    /// Returns the nearest provided bloc and subscribes the calling widget to rebuilds.
-    /// Throws if no provider is found in the ancestor tree.
-    /// </summary>
-    public static TBloc Of(BuildContext context)
-        => MaybeOf(context)
-           ?? throw new InvalidOperationException(
-               $"No BlocProvider<{typeof(TBloc).Name}> found in the widget tree. " +
-               $"Place BlocProvider<{typeof(TBloc).Name}> above this widget.");
-
-    /// <summary>Like <see cref="Of"/>, but returns <c>null</c> when no provider is in scope.</summary>
-    public static TBloc? MaybeOf(BuildContext context)
-        => context.DependOnInheritedWidgetOfExactType<BlocProviderScope<TBloc>>()?.Notifier?.Bloc;
-
-    /// <summary>
-    /// Returns the nearest provided bloc without subscribing to rebuilds.
-    /// Use inside event handlers and callbacks.
-    /// </summary>
-    public static TBloc ReadOf(BuildContext context)
-        => ReadMaybeOf(context)
-           ?? throw new InvalidOperationException(
-               $"No BlocProvider<{typeof(TBloc).Name}> found in the widget tree.");
-
-    /// <summary>Like <see cref="ReadOf"/>, but returns <c>null</c> when no provider is in scope.</summary>
-    public static TBloc? ReadMaybeOf(BuildContext context)
-        => context.GetInheritedWidgetOfExactType<BlocProviderScope<TBloc>>()?.Notifier?.Bloc;
-
-    private sealed class BlocProviderState : State
+    public override Widget BuildWithChild(BuildContext context, Widget? child)
     {
-        private TBloc? _bloc;
-        private BlocListenable<TBloc>? _listenable;
-        private bool _ownsBloc;
-
-        private BlocProvider<TBloc> TypedWidget => (BlocProvider<TBloc>)StateWidget;
-
-        public override void InitState()
+        if (child is null)
         {
-            base.InitState();
-            ResolveInitialBloc();
+            throw new InvalidOperationException(
+                $"BlocProvider<{typeof(TBloc).Name}> used outside of MultiBlocProvider must specify a child");
         }
 
-        public override void DidUpdateWidget(StatefulWidget oldWidget)
-        {
-            base.DidUpdateWidget(oldWidget);
-
-            var previousWidget = (BlocProvider<TBloc>)oldWidget;
-            var nextWidget = TypedWidget;
-
-            if (!previousWidget.HasCreate && !nextWidget.HasCreate)
-            {
-                if (!ReferenceEquals(previousWidget.ExistingBloc, nextWidget.ExistingBloc))
-                {
-                    _bloc = nextWidget.ExistingBloc;
-                }
-
-                _ownsBloc = false;
-                return;
-            }
-
-            if (previousWidget.HasCreate && !nextWidget.HasCreate)
-            {
-                DisposeOwnedBloc();
-                _bloc = nextWidget.ExistingBloc;
-                _ownsBloc = false;
-                return;
-            }
-
-            if (!previousWidget.HasCreate && nextWidget.HasCreate)
-            {
-                _bloc = nextWidget.CreateBloc(Context);
-                _ownsBloc = true;
-            }
-
-            // create->create keeps the current bloc instance to match flutter_bloc behavior.
-        }
-
-        public override Widget Build(BuildContext context)
-        {
-            TBloc bloc = RequireBloc();
-            // One adapter per bloc instance: a new notifier would read as a change to every dependent.
-            if (_listenable is null || !ReferenceEquals(_listenable.Bloc, bloc))
-            {
-                _listenable = new BlocListenable<TBloc>(bloc);
-            }
-
-            return new BlocProviderScope<TBloc>(
-                listenable: _listenable,
-                child: TypedWidget.Child);
-        }
-
-        public override void Dispose()
-        {
-            DisposeOwnedBloc();
-            base.Dispose();
-        }
-
-        private void ResolveInitialBloc()
-        {
-            if (TypedWidget.HasCreate)
-            {
-                _bloc = TypedWidget.CreateBloc(Context);
-                _ownsBloc = true;
-                return;
-            }
-
-            _bloc = TypedWidget.ExistingBloc;
-            _ownsBloc = false;
-        }
-
-        private TBloc RequireBloc()
-            => _bloc ?? throw new InvalidOperationException($"BlocProvider<{typeof(TBloc).Name}> has not initialized a bloc.");
-
-        private void DisposeOwnedBloc()
-        {
-            if (!_ownsBloc || _bloc is null)
-            {
-                return;
-            }
-
-            _bloc.Close();
-            _ownsBloc = false;
-        }
+        return _value is not null
+            ? new InheritedProvider<TBloc>(value: _value, startListening: StartListening, lazy: Lazy, child: child)
+            : new InheritedProvider<TBloc>(
+                create: _create,
+                dispose: static (_, bloc) => bloc.CloseAsync(),
+                startListening: StartListening,
+                lazy: Lazy,
+                child: child);
     }
-}
 
-internal sealed class BlocProviderScope<TBloc> : InheritedNotifier<BlocListenable<TBloc>>
-    where TBloc : class, IBlocBase
-{
-    public BlocProviderScope(BlocListenable<TBloc> listenable, Widget child, Key? key = null)
-        : base(listenable, child, key)
+    /// <inheritdoc />
+    public override void DebugFillProperties(DiagnosticPropertiesBuilder properties)
     {
+        base.DebugFillProperties(properties);
+        properties.Add(new DiagnosticsProperty<bool>("lazy", Lazy));
     }
+
+    private static Action StartListening(IInheritedContext<TBloc> context, TBloc bloc)
+        => bloc.Listen(context.MarkNeedsNotifyDependents).Dispose;
 }
 
 /// <summary>
-/// Presents a bloc as Plumix's <see cref="IListenable"/>: the core package (Plumix.Bloc.Core) does not depend on
-/// Plumix, so <see cref="IBlocBase"/> carries the listener pair without implementing the framework interface.
+/// Nests several <see cref="BlocProvider{TBloc}"/> without the indentation. Dart's <c>MultiBlocProvider</c>.
 /// </summary>
-internal sealed class BlocListenable<TBloc>(TBloc bloc) : IListenable where TBloc : class, IBlocBase
-{
-    public TBloc Bloc { get; } = bloc;
-
-    public void AddListener(Action listener) => Bloc.AddListener(listener);
-
-    public void RemoveListener(Action listener) => Bloc.RemoveListener(listener);
-}
+/// <remarks>
+/// <code>
+/// new MultiBlocProvider(
+///     providers:
+///     [
+///         new BlocProvider&lt;AuthBloc&gt;(create: _ =&gt; new AuthBloc()),
+///         new BlocProvider&lt;ThemeCubit&gt;(create: _ =&gt; new ThemeCubit()),
+///     ],
+///     child: new App())
+/// </code>
+/// </remarks>
+/// <param name="providers">The providers, the outermost first, without children of their own.</param>
+/// <param name="child">The widget below all of them.</param>
+/// <param name="key">The key of the widget.</param>
+public class MultiBlocProvider(IReadOnlyList<ISingleChildWidget> providers, Widget child, Key? key = null)
+    : MultiProvider(providers, child ?? throw new ArgumentNullException(nameof(child)), key: key);

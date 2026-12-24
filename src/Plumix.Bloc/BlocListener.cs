@@ -1,161 +1,182 @@
-// Dart parity source (reference): pub.dev/packages/flutter_bloc (approximate)
+// Dart parity source (reference): pub.dev/packages/flutter_bloc 9.1.1 (src/bloc_listener.dart,
+// src/multi_bloc_listener.dart)
 
 using Plumix.Foundation;
+using Plumix.Provider;
 using Plumix.Widgets;
 
 namespace Plumix.Bloc;
 
 /// <summary>
-/// Invokes <c>listener</c> once per state change without rebuilding its child —
-/// for side effects such as navigation, dialogs or snack bars.
-///
-/// Equivalent to flutter_bloc's <c>BlocListener&lt;B, S&gt;</c>.
+/// Calls <c>listener</c> once for every new state, for what must not happen in a build: navigation, dialogs,
+/// snack bars. Does not rebuild anything. Dart's <c>BlocListener</c>.
 /// </summary>
-/// <typeparam name="TBloc">The observed bloc/cubit type.</typeparam>
-/// <typeparam name="TState">The type of the bloc's state.</typeparam>
-public sealed class BlocListener<TBloc, TState> : StatefulWidget
-    where TBloc : class, IBlocBase<TState>
+/// <remarks>
+/// <code>
+/// new BlocListener&lt;AuthBloc, AuthState&gt;(
+///     listener: (context, state) =&gt; Navigator.Of(context).PushNamed("/login"),
+///     listenWhen: (previous, current) =&gt; current is SignedOut,
+///     child: new HomePage())
+/// </code>
+/// </remarks>
+/// <typeparam name="TBloc">The type of the bloc.</typeparam>
+/// <typeparam name="TState">The type of its states.</typeparam>
+/// <param name="listener">Called with every new state; not with the one the bloc already has.</param>
+/// <param name="bloc">The bloc; by default the one of the nearest <see cref="BlocProvider{TBloc}"/>.</param>
+/// <param name="listenWhen">Decides from the previous and the new state whether to call the listener.</param>
+/// <param name="child">The widget below; optional only in a <see cref="MultiBlocListener"/>.</param>
+/// <param name="key">The key of the widget.</param>
+public class BlocListener<TBloc, TState>(
+    Action<BuildContext, TState> listener,
+    TBloc? bloc = null,
+    Func<TState, TState, bool>? listenWhen = null,
+    Widget? child = null,
+    Key? key = null) : BlocListenerBase<TBloc, TState>(listener, bloc, listenWhen, child, key)
+    where TBloc : class, IStateStreamable<TState>;
+
+/// <summary>The base class of widgets that listen to a bloc. Dart's <c>BlocListenerBase</c>.</summary>
+/// <typeparam name="TBloc">The type of the bloc.</typeparam>
+/// <typeparam name="TState">The type of its states.</typeparam>
+public abstract class BlocListenerBase<TBloc, TState> : SingleChildStatefulWidget
+    where TBloc : class, IStateStreamable<TState>
 {
-    /// <summary>
-    /// Creates the listener widget.
-    /// </summary>
-    /// <param name="listener">Invoked with the new state after each change.</param>
-    /// <param name="child">The subtree rendered unchanged.</param>
-    /// <param name="bloc">
-    /// The bloc to observe; when <c>null</c>, the nearest <see cref="BlocProvider{TBloc}"/> is used.
-    /// </param>
-    /// <param name="listenWhen">
-    /// Optional predicate <c>(previous, next)</c> deciding whether to invoke the listener; defaults to always.
-    /// </param>
-    /// <param name="key">The widget key.</param>
-    public BlocListener(
+    /// <summary>Creates the widget.</summary>
+    /// <param name="listener">Called with every new state.</param>
+    /// <param name="bloc">The bloc; by default the one of the nearest provider.</param>
+    /// <param name="listenWhen">Decides whether to call the listener.</param>
+    /// <param name="child">The widget below.</param>
+    /// <param name="key">The key of the widget.</param>
+    protected BlocListenerBase(
         Action<BuildContext, TState> listener,
-        Widget child,
         TBloc? bloc = null,
         Func<TState, TState, bool>? listenWhen = null,
-        Key? key = null)
-        : base(key)
+        Widget? child = null,
+        Key? key = null) : base(child, key)
     {
         Listener = listener ?? throw new ArgumentNullException(nameof(listener));
-        Child = child ?? throw new ArgumentNullException(nameof(child));
         Bloc = bloc;
         ListenWhen = listenWhen;
     }
 
-    /// <summary>Invoked with the new state after each change.</summary>
-    public Action<BuildContext, TState> Listener { get; }
-
-    /// <summary>Optional predicate <c>(previous, next)</c> deciding whether to invoke the listener.</summary>
-    public Func<TState, TState, bool>? ListenWhen { get; }
-
-    /// <summary>The subtree rendered unchanged.</summary>
-    public Widget Child { get; }
-
-    /// <summary>The explicitly supplied bloc, or <c>null</c> to resolve from the tree.</summary>
+    /// <summary>The bloc, if it is not taken from the context.</summary>
     public TBloc? Bloc { get; }
 
+    /// <summary>Called with every new state.</summary>
+    public Action<BuildContext, TState> Listener { get; }
+
+    /// <summary>Decides from the previous and the new state whether to call the listener.</summary>
+    public Func<TState, TState, bool>? ListenWhen { get; }
+
     /// <inheritdoc />
-    public override State CreateState() => new BlocListenerState();
+    public override State CreateState() => new ListenerState();
 
-    private sealed class BlocListenerState : State
+    /// <inheritdoc />
+    public override void DebugFillProperties(DiagnosticPropertiesBuilder properties)
     {
-        private readonly Action _listener;
-        private TBloc? _bloc;
+        base.DebugFillProperties(properties);
+        properties.Add(new DiagnosticsProperty<TBloc>("bloc", Bloc));
+        properties.Add(ObjectFlagProperty<Action<BuildContext, TState>>.Has("listener", Listener));
+        properties.Add(ObjectFlagProperty<Func<TState, TState, bool>>.Has("listenWhen", ListenWhen));
+    }
+
+    private sealed class ListenerState : SingleChildState<BlocListenerBase<TBloc, TState>>
+    {
+        private IDisposable? _subscription;
+        private TBloc _bloc = null!;
         private TState _previousState = default!;
-        private bool _hasPreviousState;
-        private bool _disposed;
-
-        public BlocListenerState()
-        {
-            _listener = HandleBlocUpdate;
-        }
-
-        private BlocListener<TBloc, TState> TypedWidget => (BlocListener<TBloc, TState>)StateWidget;
 
         public override void InitState()
         {
             base.InitState();
-            var bloc = ResolveBloc(Context, TypedWidget.Bloc);
-            Subscribe(bloc);
+            Subscribe(Widget.Bloc ?? Context.Read<TBloc>());
         }
 
-        public override void DidUpdateWidget(StatefulWidget oldWidget)
+        public override void DidUpdateWidget(BlocListenerBase<TBloc, TState> oldWidget)
         {
             base.DidUpdateWidget(oldWidget);
-            var bloc = ResolveBloc(Context, TypedWidget.Bloc);
-            if (!ReferenceEquals(bloc, _bloc))
+            TBloc oldBloc = oldWidget.Bloc ?? Context.Read<TBloc>();
+            TBloc currentBloc = Widget.Bloc ?? oldBloc;
+            if (!oldBloc.Equals(currentBloc))
+            {
+                Subscribe(currentBloc);
+            }
+        }
+
+        public override void DidChangeDependencies()
+        {
+            base.DidChangeDependencies();
+            TBloc bloc = Widget.Bloc ?? Context.Read<TBloc>();
+            if (!_bloc.Equals(bloc))
             {
                 Subscribe(bloc);
             }
         }
 
-        public override Widget Build(BuildContext context)
+        public override Widget BuildWithChild(BuildContext context, Widget? child)
         {
-            if (TypedWidget.Bloc is null)
+            if (child is null)
             {
-                var bloc = ResolveBloc(context, null);
-                if (!ReferenceEquals(bloc, _bloc))
-                {
-                    Subscribe(bloc);
-                }
+                throw new InvalidOperationException(
+                    $"BlocListener<{typeof(TBloc).Name}, {typeof(TState).Name}> used outside of MultiBlocListener "
+                    + "must specify a child");
             }
 
-            return TypedWidget.Child;
+            BlocLookup.WatchReference(context, Widget.Bloc, _bloc);
+            return child;
         }
 
         public override void Dispose()
         {
-            _disposed = true;
-            Unsubscribe();
+            _subscription?.Dispose();
             base.Dispose();
         }
 
         private void Subscribe(TBloc bloc)
         {
-            if (_disposed)
-            {
-                return;
-            }
-
-            Unsubscribe();
+            _subscription?.Dispose();
             _bloc = bloc;
             _previousState = bloc.State;
-            _hasPreviousState = true;
-            _bloc.AddListener(_listener);
+            _subscription = bloc.Stream.Subscribe(OnState);
         }
 
-        private void Unsubscribe()
+        private void OnState(TState state)
         {
-            if (_bloc is null)
+            if (!Mounted)
             {
                 return;
             }
 
-            _bloc.RemoveListener(_listener);
-            _bloc = null;
-        }
+            if (Widget.ListenWhen?.Invoke(_previousState, state) ?? true)
+            {
+                Widget.Listener(Context, state);
+            }
 
-        private void HandleBlocUpdate()
+            _previousState = state;
+        }
+    }
+}
+
+/// <summary>
+/// Nests several <see cref="BlocListener{TBloc,TState}"/> without the indentation. Dart's <c>MultiBlocListener</c>.
+/// </summary>
+/// <param name="listeners">The listeners, the outermost first, without children of their own.</param>
+/// <param name="child">The widget below all of them.</param>
+/// <param name="key">The key of the widget.</param>
+public class MultiBlocListener(IReadOnlyList<ISingleChildWidget> listeners, Widget child, Key? key = null)
+    : MultiProvider(listeners, child ?? throw new ArgumentNullException(nameof(child)), key: key);
+
+internal static class BlocLookup
+{
+    /// <summary>
+    /// Rebuilds the widget when the provider above has another bloc, not on every state. Not needed when the widget
+    /// was given its bloc.
+    /// </summary>
+    public static void WatchReference<TBloc>(BuildContext context, TBloc? explicitBloc, TBloc current)
+        where TBloc : class
+    {
+        if (explicitBloc is null)
         {
-            if (_disposed || _bloc is null)
-            {
-                return;
-            }
-
-            var currentState = _bloc.State;
-            var shouldListen = !_hasPreviousState
-                || TypedWidget.ListenWhen?.Invoke(_previousState, currentState) != false;
-
-            _previousState = currentState;
-            _hasPreviousState = true;
-
-            if (shouldListen)
-            {
-                TypedWidget.Listener(Context, currentState);
-            }
+            context.Select((TBloc bloc) => ReferenceEquals(bloc, current));
         }
-
-        private static TBloc ResolveBloc(BuildContext context, TBloc? explicitBloc)
-            => explicitBloc ?? BlocProvider<TBloc>.ReadOf(context);
     }
 }

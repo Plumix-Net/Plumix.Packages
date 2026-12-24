@@ -11,8 +11,9 @@
       PlumixSignInWithAppleVersion  sign_in_with_apple
       PlumixInAppPurchaseVersion    in_app_purchase
 
-    `-preview.N` while the port has not reached full parity with that upstream version; the bare
-    upstream version once it has; a fourth segment (X.Y.Z.N) for Plumix-only fixes after parity.
+    `-preview.N` while the port has not reached full parity with that upstream version; `-rc.N` at parity,
+    while it is being tried out in apps; the bare upstream version after that; a fourth segment (X.Y.Z.N)
+    for Plumix-only fixes after parity.
     Dart's build suffix (`6.1.5+1`) is dropped: NuGet ignores `+metadata`.
 
     A release tag must match its package here (CI checks): `provider-v<...>`, `bloc-core-v<...>`,
@@ -21,12 +22,12 @@
     (ProjectReference), so bump a package here in the commit that is tagged for it.
   -->
   <PropertyGroup>
-    <PlumixProviderVersion>6.1.5-preview.3</PlumixProviderVersion>
-    <PlumixBlocCoreVersion>9.2.1-preview.2</PlumixBlocCoreVersion>
-    <PlumixBlocVersion>9.1.1-preview.3</PlumixBlocVersion>
-    <PlumixSlangVersion>4.19.0-preview.3</PlumixSlangVersion>
-    <PlumixGoogleSignInVersion>7.2.0-preview.2</PlumixGoogleSignInVersion>
-    <PlumixSignInWithAppleVersion>8.2.0-preview.2</PlumixSignInWithAppleVersion>
-    <PlumixInAppPurchaseVersion>3.3.1-preview.3</PlumixInAppPurchaseVersion>
+    <PlumixProviderVersion>6.1.5-rc.1</PlumixProviderVersion>
+    <PlumixBlocCoreVersion>9.2.1-rc.1</PlumixBlocCoreVersion>
+    <PlumixBlocVersion>9.1.1-rc.1</PlumixBlocVersion>
+    <PlumixSlangVersion>4.19.0-rc.1</PlumixSlangVersion>
+    <PlumixGoogleSignInVersion>7.2.0-rc.1</PlumixGoogleSignInVersion>
+    <PlumixSignInWithAppleVersion>8.2.0-rc.1</PlumixSignInWithAppleVersion>
+    <PlumixInAppPurchaseVersion>3.3.1-rc.1</PlumixInAppPurchaseVersion>
   </PropertyGroup>
 </Project>

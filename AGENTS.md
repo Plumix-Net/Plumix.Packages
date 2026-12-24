@@ -13,14 +13,15 @@ This file defines expectations for coding agents working in this repository.
 
 | Path | Contents | Flutter/Dart original (pin) |
 |------|----------|-----------------------------|
-| `src/Plumix.Provider` | `Provider`, `ChangeNotifierProvider`, `Consumer`, `MultiProvider`, `context.Watch/Read` | [provider](https://pub.dev/packages/provider) 6.1.5 |
-| `src/Plumix.Bloc.Core` | `Cubit`, `Bloc`, `Change`, `Transition`, `EventTransformers`, `IBlocObserver` — no Plumix dependency (namespace `Plumix.Bloc`) | [bloc](https://pub.dev/packages/bloc) 9.2.1 |
-| `src/Plumix.Bloc` | `BlocProvider`, `BlocBuilder`, `BlocListener`, `BlocConsumer`, `BlocSelector`, `RepositoryProvider`, `context.Read/Watch` — depends on `Plumix.Bloc.Core` | [flutter_bloc](https://pub.dev/packages/flutter_bloc) 9.1.1 |
+| `src/Plumix.Provider` | `Provider`, `ChangeNotifierProvider`, `ProxyProvider`, `MultiProvider`, `Consumer`, `Selector`, `context.Watch/Read/Select` (namespace `Plumix.Widgets`), `Nested` | [provider](https://pub.dev/packages/provider) 6.1.5 |
+| `src/Plumix.Bloc.Core` | `Cubit`, `Bloc`, `IEmitter`, `Change`, `Transition`, `EventTransformers`, `BlocObserver` — no Plumix dependency (namespace `Plumix.Bloc`) | [bloc](https://pub.dev/packages/bloc) 9.2.1 |
+| `src/Plumix.Bloc` | `BlocProvider`, `BlocBuilder`, `BlocListener`, `BlocConsumer`, `BlocSelector`, `RepositoryProvider` — depends on `Plumix.Bloc.Core` and `Plumix.Provider` | [flutter_bloc](https://pub.dev/packages/flutter_bloc) 9.1.1 |
 | `src/Plumix.Slang` | `ITranslations`, `TranslationProvider`, `Translations.Of(context)`, `LocaleSettings` — widget layer over [Slang.Net](https://www.nuget.org/packages/Slang.Net) | [slang_flutter](https://pub.dev/packages/slang_flutter) 4.19.0 |
-| `src/Plumix.GoogleSignIn` | `GoogleSignIn.Instance` (initialize, authenticate, lightweight, sign-out), `GoogleSignInAccount`, `GoogleSignInPlatform` — Credential Manager on Android, OAuth + PKCE in `ASWebAuthenticationSession` on iOS | [google_sign_in](https://pub.dev/packages/google_sign_in) 7.2.0 |
-| `src/Plumix.SignInWithApple` | `SignInWithApple.GetAppleIDCredentialAsync`, credential state — `ASAuthorizationController`, iOS only | [sign_in_with_apple](https://pub.dev/packages/sign_in_with_apple) 8.2.0 |
-| `src/Plumix.InAppPurchase` | `InAppPurchase.Instance` (products, buy, purchase stream, complete, restore) — StoreKit 1 on iOS, Play Billing 8 on Android | [in_app_purchase](https://pub.dev/packages/in_app_purchase) 3.3.1 |
+| `src/Plumix.GoogleSignIn` | `GoogleSignIn.Instance`, `GoogleSignInAuthorizationClient`, `GoogleUserCircleAvatar`, `GoogleSignInPlatform` — Credential Manager and Google Identity on Android, OAuth + PKCE in `ASWebAuthenticationSession` on iOS; depends on `Plumix.Material` | [google_sign_in](https://pub.dev/packages/google_sign_in) 7.2.0 |
+| `src/Plumix.SignInWithApple` | `SignInWithApple`, `SignInWithAppleButton`, `SignInWithApplePlatform` — `ASAuthorizationController` on iOS, Apple's page in a Custom Tab on Android; depends on `Plumix.Cupertino` | [sign_in_with_apple](https://pub.dev/packages/sign_in_with_apple) 8.2.0 |
+| `src/Plumix.InAppPurchase` | `InAppPurchase.Instance` and the platform additions of both stores — StoreKit 1 on iOS, Play Billing 9 on Android | [in_app_purchase](https://pub.dev/packages/in_app_purchase) 3.3.1 |
 | `src/*.Tests` | xunit test projects, one per package | — |
+| `src/Shared/Testing` | `WidgetHarness` (mounts and pumps a widget tree), linked into the test projects that need it | — |
 
 ## Change Guidelines
 
@@ -39,14 +40,16 @@ This file defines expectations for coding agents working in this repository.
    the pub package it ports) in its csproj plus a `README.md` in the project directory. A port
    of a pure-Dart package (no Flutter dependency, like `bloc`) sets `UsesPlumix=false`.
 5. Non-trivial logic needs test coverage in the matching `*.Tests` project.
-   Note: widget-tree tests (mount/pump) are not possible from this repo yet —
-   `Element.Mount/Attach/Rebuild` are internal to Plumix. Test the publicly observable
-   contracts; framework-level widget behavior is tested in the Plumix repo.
+   Port the tests of the Dart package. Widgets are mounted and rebuilt with
+   `Shared/Testing/WidgetHarness.cs`; it has no layout or paint, so leaves must be render-free
+   (`Probe`, `Leaf`). Blocs deliver to widgets in a framework microtask: pump after emitting.
+   A test of debug diagnostics is a `[DebugPlumixFact]`: Plumix from NuGet is a Release build.
 
 ## Platform Plugins
 
 `Plumix.GoogleSignIn`, `Plumix.SignInWithApple` and `Plumix.InAppPurchase` port Flutter *plugins*: the work is the
-OS's, so they set `UsesPlumix=false` and import `src/PlatformPlugin.props`:
+OS's. They import `src/PlatformPlugin.props`, which sets `UsesPlumix=false`; GoogleSignIn and SignInWithApple have
+widgets and set it back to true.
 
 - **Targets**: `net11.0` (the public API with an `Unsupported*` platform implementation) plus `net11.0-android` and
   `net11.0-ios` when `PlumixMobileTargets` is true — the default on macOS (the iOS workload builds only there), false
@@ -61,6 +64,9 @@ OS's, so they set `UsesPlumix=false` and import `src/PlatformPlugin.props`:
   registry (Flutter's `ActivityAware`), so each plugin declares a `ContentProvider` (`[ContentProvider]` with authority
   `${applicationId}.plumix-<plugin>`) that registers activity lifecycle callbacks at process start.
   `src/Shared/iOS/UiKit.cs` — the key window and the main thread. Both are linked into each plugin as internal types.
+  `ActivityTracker` takes the plugin's namespace: a new plugin adds itself to the `#if` at its top.
+- **Native code** is only compiled by the build and the tests; run it on an emulator and a simulator before a release.
+  Errors of the Java bindings (a missing constructor or method) show only there.
 - **Platform interface**: each plugin has a public `*Platform` class with a settable `Instance`, as Dart's
   `*_platform_interface` packages, so apps fake it in tests.
 - Analyzer and platform warnings are errors here too: deprecated platform API that is still the only way (StoreKit 1,
@@ -86,7 +92,7 @@ dotnet pack  src/Plumix.Packages.slnx -c Release   # packaging smoke check
 ## Releases
 
 - Versions follow the pub package each port targets (policy: `docs/VERSIONING.md` in the Plumix
-  repo): `X.Y.Z-preview.N` until full parity with upstream `X.Y.Z`, then `X.Y.Z`, then `X.Y.Z.N`
+  repo): `X.Y.Z-preview.N` until full parity with upstream `X.Y.Z`, then `X.Y.Z-rc.N`, `X.Y.Z`, `X.Y.Z.N`
   for our fixes. The numbers live only in `src/Versions.props`; the pin moves only after parity.
 - Release: bump the package(s) in `src/Versions.props`, tag the commit once per bumped package
   (`provider-v*`, `bloc-core-v*`, `bloc-v*`, `slang-v*`, `google-sign-in-v*`, `sign-in-with-apple-v*`,
@@ -99,7 +105,7 @@ dotnet pack  src/Plumix.Packages.slnx -c Release   # packaging smoke check
 - `PlumixVersion` in `src/Directory.Packages.props` is the minimum Plumix version every
   nuspec declares (`>=`). When a Plumix release breaks binary compatibility, raise it to that
   release in the same change that ports the code. Do not repeat release numbers
-  (`-preview.N`) in READMEs or the changelog — `Versions.props` sets the package version, the
+  (`-preview.N`, `-rc.N`) in READMEs or the changelog — `Versions.props` sets the package version, the
   nuspec carries the Plumix floor. Upstream pins (`provider 6.1.5`) may be named; update them
   when a pin moves.
   Never ship a dependency floor the packages were not tested against — CI re-tests against

@@ -16,7 +16,8 @@
     <TargetFramework></TargetFramework>
     <TargetFrameworks>net11.0</TargetFrameworks>
     <TargetFrameworks Condition="'$(PlumixMobileTargets)' == 'true'">net11.0;net11.0-android;net11.0-ios</TargetFrameworks>
-    <!-- Flutter plugins sit on the OS, not on the widget layer: no Plumix dependency. -->
+    <!-- A plugin without widgets sits on the OS only and needs no Plumix. One with widgets sets UsesPlumix back to
+         true in its csproj (GoogleSignIn, SignInWithApple). -->
     <UsesPlumix>false</UsesPlumix>
     <IsAotCompatible>true</IsAotCompatible>
     <!-- TargetPlatformIdentifier is inferred after the project body: read the platform off the TFM. -->
@@ -25,6 +26,8 @@
     <_PlumixPlatform Condition="$(TargetFramework.EndsWith('-ios'))">ios</_PlumixPlatform>
     <SupportedOSPlatformVersion Condition="'$(_PlumixPlatform)' == 'android'">24</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="'$(_PlumixPlatform)' == 'ios'">15.0</SupportedOSPlatformVersion>
+    <!-- Plumix.GoogleSignIn defines Plumix_GoogleSignIn: Shared/Android puts its types into the plugin's namespace. -->
+    <DefineConstants>$(DefineConstants);$(MSBuildProjectName.Replace('.', '_'))</DefineConstants>
     <DefineConstants Condition="'$(_PlumixPlatform)' == 'default'">$(DefineConstants);PLUMIX_UNSUPPORTED_PLATFORM</DefineConstants>
   </PropertyGroup>
 

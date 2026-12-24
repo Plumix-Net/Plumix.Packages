@@ -1,4 +1,4 @@
-// Dart parity source (reference): pub.dev/packages/slang_flutter — Translations.of(context) (approximate)
+// Dart parity source (reference): pub.dev/packages/slang_flutter 4.19.0 (Translations.of of the generated code)
 
 using System.Globalization;
 using Plumix.Widgets;
@@ -21,9 +21,7 @@ public static class Translations<T>
     /// <param name="context">The build context of the reading widget.</param>
     public static T Of(BuildContext context)
         => MaybeOf(context)
-           ?? throw new InvalidOperationException(
-               $"No TranslationProvider<{typeof(T).Name}> found in the widget tree. " +
-               $"Wrap the app in a TranslationProvider<{typeof(T).Name}> to switch locales at runtime.");
+           ?? throw TranslationProvider<T>.NotFound();
 
     /// <summary>Like <see cref="Of"/>, but returns <c>null</c> when no provider is in scope.</summary>
     /// <param name="context">The build context of the reading widget.</param>
@@ -37,8 +35,7 @@ public static class Translations<T>
     /// <param name="context">The build context of the reading widget.</param>
     public static T ReadOf(BuildContext context)
         => ReadMaybeOf(context)
-           ?? throw new InvalidOperationException(
-               $"No TranslationProvider<{typeof(T).Name}> found in the widget tree.");
+           ?? throw TranslationProvider<T>.NotFound();
 
     /// <summary>Like <see cref="ReadOf"/>, but returns <c>null</c> when no provider is in scope.</summary>
     /// <param name="context">The build context of the reading widget.</param>
@@ -51,7 +48,5 @@ public static class Translations<T>
     /// </summary>
     /// <param name="context">The build context of the reading widget.</param>
     public static CultureInfo CultureOf(BuildContext context)
-        => context.DependOnInheritedWidgetOfExactType<TranslationScope<T>>()?.Culture
-           ?? throw new InvalidOperationException(
-               $"No TranslationProvider<{typeof(T).Name}> found in the widget tree.");
+        => TranslationProvider<T>.Of(context).Culture;
 }

@@ -1,54 +1,50 @@
 // Dart parity source (reference): pub.dev/packages/sign_in_with_apple 8.2.0,
-// darwin/sign_in_with_apple/Sources/sign_in_with_apple/SignInWithAppleAuthorizationController.swift and
-// SignInWithAppleAvailablePlugin.swift (approximate)
+// darwin/sign_in_with_apple/Sources/sign_in_with_apple/SignInWithAppleAvailablePlugin.swift (the plugin and
+// SignInWithAppleAuthorizationController) and SignInWithAppleError.swift (approximate)
 
 using AuthenticationServices;
 using Foundation;
 using Plumix.Plugins;
+using Plumix.UI;
 using UIKit;
 
 namespace Plumix.SignInWithApple;
 
-/// <summary>iOS: <c>ASAuthorizationAppleIDProvider</c> through an <c>ASAuthorizationController</c>.</summary>
+/// <summary>iOS: Apple ID and Keychain password requests through an <c>ASAuthorizationController</c>.</summary>
 internal sealed class IosSignInWithApple : SignInWithApplePlatform
 {
-    // The controller and its delegate must outlive the call: ASAuthorizationController holds its delegate weakly
-    private Authorization? _running;
+    // ASAuthorizationController holds its delegate weakly: each one is kept here until its request ends. Swift keeps only
+    // the last, so there an earlier overlapping call never completes. Main thread only
+    private readonly HashSet<Authorization> _running = [];
 
+    // The plugin's availability check is iOS 13; the package's minimum is higher
     public override Task<bool> IsAvailableAsync() => Task.FromResult(OperatingSystem.IsIOSVersionAtLeast(13));
 
-    public override Task<AuthorizationCredentialAppleID> GetAppleIDCredentialAsync(AppleIDAuthorizationRequest request) =>
-        UiKit.OnMainThreadAsync(() =>
+    public override async Task<AuthorizationCredentialAppleID> GetAppleIDCredentialAsync(
+        IReadOnlyList<AppleIDAuthorizationScopes> scopes, WebAuthenticationOptions? webAuthenticationOptions = null,
+        string? nonce = null, string? state = null) =>
+        (AuthorizationCredentialAppleID) await PerformAsync(() =>
         {
-            var window = UiKit.KeyWindow()
-                ?? throw new SignInWithAppleAuthorizationException(AuthorizationErrorCode.NotInteractive,
-                    "No window is available to show the sign-in sheet.");
+            var request = new ASAuthorizationAppleIdProvider().CreateRequest();
+            request.RequestedScopes =
+            [
+                .. scopes.Select(scope => scope switch
+                {
+                    AppleIDAuthorizationScopes.Email => ASAuthorizationScope.Email,
+                    AppleIDAuthorizationScopes.FullName => ASAuthorizationScope.FullName,
+                    _ => throw new ArgumentOutOfRangeException(nameof(scopes), scope, "Unknown scope")
+                })
+            ];
+            if (nonce is not null)
+                request.Nonce = nonce;
+            if (state is not null)
+                request.State = state;
+            return request;
+        }, ParseAppleId).ConfigureAwait(false);
 
-            var appleIdRequest = new ASAuthorizationAppleIdProvider().CreateRequest();
-            var scopes = new List<ASAuthorizationScope>();
-            if (request.Scopes.Contains(AppleIDAuthorizationScopes.Email))
-                scopes.Add(ASAuthorizationScope.Email);
-            if (request.Scopes.Contains(AppleIDAuthorizationScopes.FullName))
-                scopes.Add(ASAuthorizationScope.FullName);
-            appleIdRequest.RequestedScopes = [.. scopes];
-            if (request.Nonce is { } nonce)
-                appleIdRequest.Nonce = nonce;
-            if (request.State is { } state)
-                appleIdRequest.State = state;
-
-            // A second call cancels nothing: the newer one wins, as in the Swift plugin
-            var authorization = new Authorization(window, () => _running = null);
-            _running = authorization;
-
-            var controller = new ASAuthorizationController([appleIdRequest])
-            {
-                Delegate = authorization,
-                PresentationContextProvider = authorization
-            };
-            authorization.Controller = controller;
-            controller.PerformRequests();
-            return authorization.Task;
-        }).Unwrap();
+    public override async Task<AuthorizationCredentialPassword> GetKeychainCredentialAsync() =>
+        (AuthorizationCredentialPassword) await PerformAsync(() => new ASAuthorizationPasswordProvider().CreateRequest(),
+            ParsePassword).ConfigureAwait(false);
 
     public override Task<CredentialState> GetCredentialStateAsync(string userIdentifier)
     {
@@ -58,86 +54,143 @@ internal sealed class IosSignInWithApple : SignInWithApplePlatform
         {
             if (error is not null)
             {
-                done.TrySetException(new SignInWithAppleCredentialsException(error.LocalizedDescription));
+                Fail(new PlatformException("credentials-error", error.LocalizedDescription));
                 return;
             }
 
-            done.TrySetResult(state switch
+            switch (state)
             {
-                ASAuthorizationAppleIdProviderCredentialState.Authorized => CredentialState.Authorized,
-                ASAuthorizationAppleIdProviderCredentialState.Revoked => CredentialState.Revoked,
-                ASAuthorizationAppleIdProviderCredentialState.NotFound => CredentialState.NotFound,
-                _ => throw new SignInWithAppleCredentialsException($"Unknown credential state {state}")
-            });
+                case ASAuthorizationAppleIdProviderCredentialState.Authorized:
+                    done.TrySetResult(CredentialState.Authorized);
+                    break;
+                case ASAuthorizationAppleIdProviderCredentialState.Revoked:
+                    done.TrySetResult(CredentialState.Revoked);
+                    break;
+                case ASAuthorizationAppleIdProviderCredentialState.NotFound:
+                    done.TrySetResult(CredentialState.NotFound);
+                    break;
+                default:
+                    Fail(new PlatformException("unexpected-credentials-state", $"Unexpected credential state: {state}"));
+                    break;
+            }
         });
 
         return done.Task;
+
+        void Fail(PlatformException exception) =>
+            done.TrySetException(SignInWithAppleException.FromPlatformException(exception));
     }
 
-    private sealed class Authorization(UIWindow window, Action finished)
+    private async Task<object> PerformAsync(Func<ASAuthorizationRequest> createRequest,
+        Func<ASAuthorization, object?> parse)
+    {
+        try
+        {
+            return await UiKit.OnMainThreadAsync(() =>
+            {
+                var authorization = new Authorization(parse, UiKit.KeyWindow(), ended => _running.Remove(ended));
+                _running.Add(authorization);
+                authorization.Perform(createRequest());
+                return authorization.Task;
+            }).Unwrap().ConfigureAwait(false);
+        }
+        catch (PlatformException exception)
+        {
+            throw SignInWithAppleException.FromPlatformException(exception);
+        }
+    }
+
+    private static AuthorizationCredentialAppleID? ParseAppleId(ASAuthorization authorization)
+    {
+        if (authorization.GetCredential<ASAuthorizationAppleIdCredential>() is not { } credential)
+            return null;
+
+        var code = credential.AuthorizationCode?.ToString(NSStringEncoding.UTF8)
+            ?? throw new SignInWithAppleAuthorizationException(AuthorizationErrorCode.InvalidResponse,
+                "parseAuthorizationCredentialAppleID: `authorizationCode` field was `null`");
+
+        return new AuthorizationCredentialAppleID(
+            credential.User,
+            credential.FullName?.GivenName,
+            credential.FullName?.FamilyName,
+            credential.Email,
+            code,
+            credential.IdentityToken?.ToString(NSStringEncoding.UTF8),
+            credential.State);
+    }
+
+    private static AuthorizationCredentialPassword? ParsePassword(ASAuthorization authorization) =>
+        authorization.GetCredential<ASPasswordCredential>() is { } credential
+            ? new AuthorizationCredentialPassword(credential.User, credential.Password)
+            : null;
+
+    private sealed class Authorization(Func<ASAuthorization, object?> parse, UIWindow? window,
+        Action<Authorization> ended)
         : NSObject, IASAuthorizationControllerDelegate, IASAuthorizationControllerPresentationContextProviding
     {
-        private readonly TaskCompletionSource<AuthorizationCredentialAppleID> _done =
+        private readonly TaskCompletionSource<object> _done =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ASAuthorizationController? Controller { get; set; }
+        private ASAuthorizationController? _controller;
 
-        public Task<AuthorizationCredentialAppleID> Task => _done.Task;
+        public Task<object> Task => _done.Task;
 
-        public UIWindow GetPresentationAnchor(ASAuthorizationController controller) => window;
+        public void Perform(ASAuthorizationRequest request)
+        {
+            _controller = new ASAuthorizationController([request]) { Delegate = this };
+            // Swift sets no anchor and leaves the window to the system, as here when there is none
+            if (window is not null)
+                _controller.PresentationContextProvider = this;
+            _controller.PerformRequests();
+        }
+
+        public UIWindow GetPresentationAnchor(ASAuthorizationController controller) => window!;
 
         [Export("authorizationController:didCompleteWithAuthorization:")]
         public void DidComplete(ASAuthorizationController controller, ASAuthorization authorization)
         {
-            finished();
+            ended(this);
 
-            if (authorization.GetCredential<ASAuthorizationAppleIdCredential>() is not { } credential)
+            // An exception must not leave a native callback
+            try
             {
-                _done.TrySetException(new SignInWithAppleAuthorizationException(AuthorizationErrorCode.InvalidResponse,
-                    $"Unexpected credential {authorization.GetCredential<ASPasswordCredential>()?.GetType().Name ?? "of another type"}"));
-                return;
+                if (parse(authorization) is { } credential)
+                    _done.TrySetResult(credential);
+                else
+                    _done.TrySetException(new PlatformException("unknown-credentials",
+                        $"Unexpected credentials: {authorization}"));
             }
-
-            var code = credential.AuthorizationCode?.ToString(NSStringEncoding.UTF8);
-            if (code is null)
+            catch (Exception exception)
             {
-                _done.TrySetException(new SignInWithAppleAuthorizationException(AuthorizationErrorCode.InvalidResponse,
-                    "parseAuthorizationCredentialAppleID: `authorizationCode` field was `null`"));
-                return;
+                _done.TrySetException(exception);
             }
-
-            _done.TrySetResult(new AuthorizationCredentialAppleID(
-                credential.User,
-                credential.FullName?.GivenName,
-                credential.FullName?.FamilyName,
-                credential.Email,
-                code,
-                credential.IdentityToken?.ToString(NSStringEncoding.UTF8),
-                credential.State));
         }
 
         [Export("authorizationController:didCompleteWithError:")]
         public void DidComplete(ASAuthorizationController controller, NSError error)
         {
-            finished();
+            ended(this);
 
             var code = error.Domain == ASAuthorizationError.Unknown.GetDomain()
                 ? (ASAuthorizationError) (long) error.Code switch
                 {
-                    ASAuthorizationError.Canceled => AuthorizationErrorCode.Canceled,
-                    ASAuthorizationError.Failed => AuthorizationErrorCode.Failed,
-                    ASAuthorizationError.InvalidResponse => AuthorizationErrorCode.InvalidResponse,
-                    ASAuthorizationError.NotHandled => AuthorizationErrorCode.NotHandled,
-                    ASAuthorizationError.NotInteractive => AuthorizationErrorCode.NotInteractive,
-                    ASAuthorizationError.MatchedExcludedCredential =>
-                        AuthorizationErrorCode.MatchedExcludedCredential,
-                    ASAuthorizationError.CredentialImport => AuthorizationErrorCode.CredentialImport,
-                    ASAuthorizationError.CredentialExport => AuthorizationErrorCode.CredentialExport,
-                    _ => AuthorizationErrorCode.Unknown
+                    ASAuthorizationError.Canceled => "canceled",
+                    ASAuthorizationError.InvalidResponse => "invalidResponse",
+                    ASAuthorizationError.NotHandled => "notHandled",
+                    ASAuthorizationError.Failed => "failed",
+                    ASAuthorizationError.NotInteractive => "notInteractive",
+                    ASAuthorizationError.MatchedExcludedCredential => "matchedExcludedCredential",
+                    ASAuthorizationError.CredentialImport => "credentialImport",
+                    ASAuthorizationError.CredentialExport => "credentialExport",
+                    // Dart has no AuthorizationErrorCode for these two: UnknownSignInWithAppleException
+                    ASAuthorizationError.PreferSignInWithApple => "preferSignInWithApple",
+                    ASAuthorizationError.DeviceNotConfiguredForPasskeyCreation =>
+                        "deviceNotConfiguredForPasskeyCreation",
+                    _ => "unknown"
                 }
-                : AuthorizationErrorCode.Unknown;
+                : "unknown";
 
-            _done.TrySetException(new SignInWithAppleAuthorizationException(code, error.LocalizedDescription));
+            _done.TrySetException(new PlatformException($"authorization-error/{code}", error.LocalizedDescription));
         }
     }
 }

@@ -2,25 +2,14 @@
 
 [![NuGet](https://img.shields.io/nuget/v/Plumix.Provider)](https://www.nuget.org/packages/Plumix.Provider)
 
-State management for [Plumix](https://github.com/Plumix-Net/Plumix) via `InheritedWidget` — a port of Flutter's [provider](https://pub.dev/packages/provider) package.
+Dependency injection and state management for [Plumix](https://github.com/Plumix-Net/Plumix): a port of Flutter's
+[provider](https://pub.dev/packages/provider) package on top of `InheritedWidget`.
 
 ## Installation
 
 ```
 dotnet add package Plumix.Provider --prerelease
 ```
-
-## Core concepts
-
-| Plumix.Provider | Flutter equivalent | Description |
-|---|---|---|
-| `ChangeNotifierProvider<T>` | `ChangeNotifierProvider<T>` | Provides a `ChangeNotifier`, rebuilds descendants on change |
-| `Provider<T>` | `Provider<T>` | Provides an immutable value |
-| `Consumer<T>` | `Consumer<T>` | Widget that rebuilds when the notifier changes |
-| `Consumer2<TA, TB>` | `Consumer2<A, B>` | Subscribes to two notifiers |
-| `MultiProvider` | `MultiProvider` | Stacks multiple providers without nesting |
-| `context.Watch<T>()` | `context.watch<T>()` | Subscribe and read (use in `Build`) |
-| `context.Read<T>()` | `context.read<T>()` | Read without subscribing (use in callbacks) |
 
 ## Usage
 
@@ -29,7 +18,7 @@ dotnet add package Plumix.Provider --prerelease
 ```csharp
 using Plumix.Foundation;
 
-public class CounterModel : ChangeNotifier
+public class Counter : ChangeNotifier
 {
     public int Count { get; private set; }
 
@@ -41,60 +30,91 @@ public class CounterModel : ChangeNotifier
 }
 ```
 
-### 2. Provide at the root
+### 2. Provide it
 
 ```csharp
 using Plumix.Provider;
 
-new ChangeNotifierProvider<CounterModel>(
-    notifier: new CounterModel(),
+new ChangeNotifierProvider<Counter>(
+    create: _ => new Counter(),
     child: new MyApp())
 ```
 
-Combine multiple providers with `MultiProvider`:
+`create` runs once, when the value is first read (pass `lazy: false` to run it at once), and the provider disposes of
+the notifier when it leaves the tree. To expose an object that already exists and belongs to someone else, use
+`value:` instead: `new ChangeNotifierProvider<Counter>(value: counter, child: ...)`.
+
+Several providers go into a `MultiProvider`; each can read those before it:
 
 ```csharp
 new MultiProvider(
-    child: new MyApp(),
     providers:
     [
-        child => new ChangeNotifierProvider<CounterModel>(new CounterModel(), child),
-        child => new Provider<AppConfig>(AppConfig.Default, child),
-    ])
+        new Provider<ApiClient>(create: _ => new ApiClient(), dispose: (_, client) => client.Dispose()),
+        new ChangeNotifierProvider<Cart>(create: context => new Cart(context.Read<ApiClient>())),
+    ],
+    child: new MyApp())
 ```
 
-### 3. Read in a descendant
+### 3. Read it
 
 ```csharp
-// In Build — subscribes, widget rebuilds on change
-var counter = context.Watch<CounterModel>();
+// In Build: rebuilds when the value changes.
+Counter counter = context.Watch<Counter>();
 
-// In a callback — reads once, no rebuild subscription
-context.Read<CounterModel>().Increment();
+// In Build: rebuilds only when the selected part changes; collections are compared by their items.
+bool isEven = context.Select((Counter counter) => counter.Count % 2 == 0);
+
+// In event handlers and in create: reads without listening.
+context.Read<Counter>().Increment();
 ```
 
-### 4. Consumer widget
+The extensions are in the `Plumix.Widgets` namespace, next to `BuildContext`. `WatchOrNull`, `ReadOrNull` and
+`SelectOrNull` accept a missing provider. `Consumer` and `Selector` are the same as widgets, with a `child` that is
+not rebuilt:
 
 ```csharp
-new Consumer<CounterModel>(
-    builder: (context, counter) =>
-        new Text(counter.Count.ToString()))
+new Consumer<Counter>(
+    builder: (context, counter, child) => new Row(children: [new Text($"{counter.Count}"), child!]),
+    child: new Icon(Icons.Add))
 ```
 
-### 5. Plain value provider
+### 4. Combine values
 
 ```csharp
-// Provide
-new Provider<AppConfig>(value: AppConfig.Default, child: ...)
-
-// Read (subscribes)
-var config = context.WatchValue<AppConfig>();
-
-// Read without subscribing
-var config = context.ReadValue<AppConfig>();
+new ProxyProvider<Settings, ApiClient>(
+    update: (context, settings, previous) => new ApiClient(settings.BaseUri),
+    dispose: (_, client) => client.Dispose())
 ```
+
+`update` runs again whenever a provider it reads changes.
+
+## Providers
+
+| Provider | Exposes |
+|---|---|
+| `Provider<T>` | any value |
+| `ListenableProvider<T>`, `ChangeNotifierProvider<T>` | an `IListenable`; readers rebuild when it notifies |
+| `ValueListenableProvider<T>` | the value of an `IValueListenable<T>` |
+| `StreamProvider<T>` | the latest value of an `IObservable<T>` |
+| `FutureProvider<T>` | the result of a `Task<T>` |
+| `ProxyProvider`, `ListenableProxyProvider`, `ChangeNotifierProxyProvider` (0 to 6 sources) | a value computed from others |
+| `InheritedProvider<T>`, `DeferredInheritedProvider<TController, TResult>` | the base for providers of your own |
+
+## Differences from Dart
+
+- Dart's named constructors `.value` are constructors with a `value:` argument.
+- `Provider.of<T?>(context)` is `Provider.MaybeOf<T>(context)`, `context.watch<T?>()` is `context.WatchOrNull<T>()`:
+  a type argument cannot carry the nullability of a reference type. `Provider<int>` and `Provider<int?>` are different
+  providers.
+- `Locator` does not exist: C# has no generic delegates. Pass the `BuildContext`.
+- Checks that Dart runs as asserts run in every build when they are cheap; "listening outside of `Build`" is only
+  detected with a debug build of Plumix.
+- No DevTools integration: it is a Dart VM service.
+- `package:nested` is part of the package: `ISingleChildWidget`, `SingleChildStatelessWidget`,
+  `SingleChildStatefulWidget`, `SingleChildBuilder`, `Nested`. Its mixins have no counterpart; derive from the classes.
 
 ## See also
 
-- [Plumix](https://github.com/Plumix-Net/Plumix) — the core framework
-- [Plumix.Bloc](https://www.nuget.org/packages/Plumix.Bloc) — stream-based state management (planned)
+- [Plumix](https://github.com/Plumix-Net/Plumix), the framework
+- [Plumix.Bloc](https://www.nuget.org/packages/Plumix.Bloc), blocs and cubits on top of this package

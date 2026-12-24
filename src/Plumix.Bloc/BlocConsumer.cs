@@ -1,4 +1,4 @@
-// Dart parity source (reference): pub.dev/packages/flutter_bloc (approximate)
+// Dart parity source (reference): pub.dev/packages/flutter_bloc 9.1.1 (src/bloc_consumer.dart)
 
 using Plumix.Foundation;
 using Plumix.Widgets;
@@ -6,35 +6,27 @@ using Plumix.Widgets;
 namespace Plumix.Bloc;
 
 /// <summary>
-/// Combines <see cref="BlocBuilder{TBloc, TState}"/> and <see cref="BlocListener{TBloc, TState}"/>:
-/// rebuilds from <c>builder</c> and invokes <c>listener</c> on each state change.
-///
-/// Equivalent to flutter_bloc's <c>BlocConsumer&lt;B, S&gt;</c>.
+/// A <see cref="BlocBuilder{TBloc,TState}"/> and a <see cref="BlocListener{TBloc,TState}"/> in one, for a widget
+/// that both rebuilds and reacts. Dart's <c>BlocConsumer</c>.
 /// </summary>
-/// <typeparam name="TBloc">The observed bloc/cubit type.</typeparam>
-/// <typeparam name="TState">The type of the bloc's state.</typeparam>
-public sealed class BlocConsumer<TBloc, TState> : StatelessWidget
-    where TBloc : class, IBlocBase<TState>
+/// <typeparam name="TBloc">The type of the bloc.</typeparam>
+/// <typeparam name="TState">The type of its states.</typeparam>
+public class BlocConsumer<TBloc, TState> : StatefulWidget where TBloc : class, IStateStreamable<TState>
 {
-    /// <summary>
-    /// Creates the consumer widget.
-    /// </summary>
-    /// <param name="builder">Builds the subtree for the current state.</param>
-    /// <param name="listener">Invoked with the new state after each change.</param>
-    /// <param name="bloc">
-    /// The bloc to observe; when <c>null</c>, the nearest <see cref="BlocProvider{TBloc}"/> is used.
-    /// </param>
-    /// <param name="buildWhen">Optional predicate <c>(previous, next)</c> deciding whether to rebuild.</param>
-    /// <param name="listenWhen">Optional predicate <c>(previous, next)</c> deciding whether to invoke the listener.</param>
-    /// <param name="key">The widget key.</param>
+    /// <summary>Creates the widget.</summary>
+    /// <param name="builder">Builds the widget; must be a pure function of the state.</param>
+    /// <param name="listener">Called with every new state, before the builder.</param>
+    /// <param name="bloc">The bloc; by default the one of the nearest <see cref="BlocProvider{TBloc}"/>.</param>
+    /// <param name="buildWhen">Decides from the previous and the new state whether to build again.</param>
+    /// <param name="listenWhen">Decides from the previous and the new state whether to call the listener.</param>
+    /// <param name="key">The key of the widget.</param>
     public BlocConsumer(
         Func<BuildContext, TState, Widget> builder,
         Action<BuildContext, TState> listener,
         TBloc? bloc = null,
         Func<TState, TState, bool>? buildWhen = null,
         Func<TState, TState, bool>? listenWhen = null,
-        Key? key = null)
-        : base(key)
+        Key? key = null) : base(key)
     {
         Builder = builder ?? throw new ArgumentNullException(nameof(builder));
         Listener = listener ?? throw new ArgumentNullException(nameof(listener));
@@ -43,31 +35,77 @@ public sealed class BlocConsumer<TBloc, TState> : StatelessWidget
         ListenWhen = listenWhen;
     }
 
-    /// <summary>Builds the subtree for the current state.</summary>
-    public Func<BuildContext, TState, Widget> Builder { get; }
-
-    /// <summary>Invoked with the new state after each change.</summary>
-    public Action<BuildContext, TState> Listener { get; }
-
-    /// <summary>Optional predicate <c>(previous, next)</c> deciding whether to rebuild.</summary>
-    public Func<TState, TState, bool>? BuildWhen { get; }
-
-    /// <summary>Optional predicate <c>(previous, next)</c> deciding whether to invoke the listener.</summary>
-    public Func<TState, TState, bool>? ListenWhen { get; }
-
-    /// <summary>The explicitly supplied bloc, or <c>null</c> to resolve from the tree.</summary>
+    /// <summary>The bloc, if it is not taken from the context.</summary>
     public TBloc? Bloc { get; }
 
+    /// <summary>Builds the widget from the state.</summary>
+    public Func<BuildContext, TState, Widget> Builder { get; }
+
+    /// <summary>Called with every new state.</summary>
+    public Action<BuildContext, TState> Listener { get; }
+
+    /// <summary>Decides from the previous and the new state whether to build again.</summary>
+    public Func<TState, TState, bool>? BuildWhen { get; }
+
+    /// <summary>Decides from the previous and the new state whether to call the listener.</summary>
+    public Func<TState, TState, bool>? ListenWhen { get; }
+
     /// <inheritdoc />
-    public override Widget Build(BuildContext context)
+    public override State CreateState() => new ConsumerState();
+
+    /// <inheritdoc />
+    public override void DebugFillProperties(DiagnosticPropertiesBuilder properties)
     {
-        return new BlocListener<TBloc, TState>(
-            listener: Listener,
-            child: new BlocBuilder<TBloc, TState>(
-                builder: Builder,
-                bloc: Bloc,
-                buildWhen: BuildWhen),
-            bloc: Bloc,
-            listenWhen: ListenWhen);
+        base.DebugFillProperties(properties);
+        properties.Add(new DiagnosticsProperty<TBloc>("bloc", Bloc));
+        properties.Add(ObjectFlagProperty<Func<BuildContext, TState, Widget>>.Has("builder", Builder));
+        properties.Add(ObjectFlagProperty<Action<BuildContext, TState>>.Has("listener", Listener));
+        properties.Add(ObjectFlagProperty<Func<TState, TState, bool>>.Has("buildWhen", BuildWhen));
+        properties.Add(ObjectFlagProperty<Func<TState, TState, bool>>.Has("listenWhen", ListenWhen));
+    }
+
+    private sealed class ConsumerState : State<BlocConsumer<TBloc, TState>>
+    {
+        private TBloc _bloc = null!;
+
+        public override void InitState()
+        {
+            base.InitState();
+            _bloc = Widget.Bloc ?? Context.Read<TBloc>();
+        }
+
+        public override void DidUpdateWidget(BlocConsumer<TBloc, TState> oldWidget)
+        {
+            base.DidUpdateWidget(oldWidget);
+            TBloc oldBloc = oldWidget.Bloc ?? Context.Read<TBloc>();
+            TBloc currentBloc = Widget.Bloc ?? oldBloc;
+            if (!oldBloc.Equals(currentBloc))
+            {
+                _bloc = currentBloc;
+            }
+        }
+
+        public override void DidChangeDependencies()
+        {
+            base.DidChangeDependencies();
+            _bloc = Widget.Bloc ?? Context.Read<TBloc>();
+        }
+
+        public override Widget Build(BuildContext context)
+        {
+            BlocLookup.WatchReference(context, Widget.Bloc, _bloc);
+            return new BlocBuilder<TBloc, TState>(
+                bloc: _bloc,
+                builder: Widget.Builder,
+                buildWhen: (previous, current) =>
+                {
+                    if (Widget.ListenWhen?.Invoke(previous, current) ?? true)
+                    {
+                        Widget.Listener(context, current);
+                    }
+
+                    return Widget.BuildWhen?.Invoke(previous, current) ?? true;
+                });
+        }
     }
 }

@@ -1,5 +1,46 @@
 # Changelog
 
+## Provider 6.1.5-rc.1, Bloc 9.1.1-rc.1, Bloc.Core 9.2.1-rc.1, Slang 4.19.0-rc.1, GoogleSignIn 7.2.0-rc.1, SignInWithApple 8.2.0-rc.1, InAppPurchase 3.3.1-rc.1 — 2026-12-24
+
+Release candidates: every package is ported anew from the sources of its pinned Dart version, with the Dart tests. What
+remains different is listed at the end of each README. Not tried yet: a completed Google or Apple sign-in and a real
+purchase; only the paths up to the store's or the provider's own screen were run, on an emulator and a simulator.
+
+- **Provider** (provider 6.1.5): the whole package. New: `create:` with `lazy:` and `dispose:`, `ProxyProvider`,
+  `ListenableProvider`, `ValueListenableProvider`, `StreamProvider`, `FutureProvider`, `Selector`, `context.Select`,
+  `DeferredInheritedProvider`, `Nested`. **Breaking:** an existing value is passed as `value:`; `MultiProvider` takes
+  widgets (`providers: [new Provider<A>(...)]`); `ReadOf`, `ReadMaybeOf`, `WatchValue` and `ReadValue` are gone, use
+  `context.Read`; the context extensions are in `Plumix.Widgets`.
+- **Bloc.Core** (bloc 9.2.1): the event pipeline of Dart. New: `IEmitter` with `ForEachAsync` and `OnEachAsync`,
+  `BlocObserver`, `MultiBlocObserver`, `OnDone`, `await using`. **Breaking:** `Close` and `Dispose` are `CloseAsync`;
+  handlers are `On<E>((e, emit) => emit.Emit(state))` and run concurrently by default (they were sequential);
+  the first emitted state is reported even when equal to the initial one; `IBlocBase`, `IBlocObserver`, `AddListener`
+  and `BlocUnhandledErrorException` are gone.
+- **Bloc** (flutter_bloc 9.1.1): built on Plumix.Provider, which it now depends on. New: `MultiBlocListener`, `lazy:`,
+  `RepositoryProvider` with `create:` and `dispose:`. **Breaking:** `BlocProvider(bloc:)` is `BlocProvider(value:)`;
+  `ReadOf` is gone, use `context.Read`; the `Multi` widgets take widgets.
+- **Slang** (slang_flutter 4.19.0): `UseDeviceLocale` takes the languages set on the device and follows their changes;
+  several generated classes switch together. New: `SupportedLocales`, `LocaleStream`, `Parse`, `ParseLocaleParts`,
+  `ResolveLocaleList`, `FindDeviceLocale`, `GetTranslations`, `TranslationProvider<T>.Of`. **Breaking:** the closest
+  locale is chosen by Dart's rules, by country too; `CurrentCulture` is always a supported one; `SetLocaleRaw` falls
+  back to the base locale instead of throwing. Fixed: a switch made after an `await` was lost when the method returned.
+- **GoogleSignIn** (google_sign_in 7.2.0): the authorization client (access tokens, server auth codes, incremental
+  consent), `GoogleUserCircleAvatar`, `Testing.FakeSignInBackend`, client ids from Google's configuration files.
+  **Breaking:** `AttemptLightweightAuthenticationAsync` returns a nullable task; events are raised only after
+  `InitializeAsync`; `GoogleSignInPlatform` has new abstract members; depends on Plumix.Material. Fixed: on iOS a
+  token refresh without a network no longer signs the user out.
+- **SignInWithApple** (sign_in_with_apple 8.2.0): Apple's page in a Custom Tab on Android, `GetKeychainCredentialAsync`,
+  `GenerateNonce`, `SignInWithAppleButton`, `SignInWithAppleBuilder`, Dart's error mapping. **Breaking:** depends on
+  Plumix and Plumix.Cupertino; `SignInWithApplePlatform.GetAppleIDCredentialAsync` takes Dart's parameters;
+  `AuthorizationErrorCode` has Dart's order.
+- **InAppPurchase** (in_app_purchase 3.3.1): `GetPlatformAddition<T>()` with the Google Play addition (past purchases,
+  consume, alternative billing, in-app messages) and the App Store addition (offer codes, receipt refresh, queue
+  delegate, price consent); subscription replacement, quantity, promotional discounts. **Breaking:** the store-specific
+  detail types have new constructors; Play consumables are consumed when paid, not on completion; a restore that finds
+  nothing sends an empty list; cancelled purchases carry an `Error`. iOS stays on StoreKit 1.
+- **Fixed on Android, all plugins:** a call made right after a plugin's or Google Play's own screen had answered failed
+  because that closing screen was taken for the app's. Two plugins in one app no longer cause XA4214 warnings.
+
 ## Provider 6.1.5-preview.3, Bloc 9.1.1-preview.3, Bloc.Core 9.2.1-preview.2, Slang 4.19.0-preview.3, GoogleSignIn 7.2.0-preview.2, SignInWithApple 8.2.0-preview.2, InAppPurchase 3.3.1-preview.3 — 2026-12-24
 
 - **License: MIT for every use.** The dual license, which asked closed-source apps for a commercial license, is gone;

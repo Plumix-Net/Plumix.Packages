@@ -5,11 +5,13 @@
     <PackageId>Plumix.Bloc</PackageId>
     <!-- Versioned after the flutter_bloc pub package it ports (Versions.props). -->
     <Version>$(PlumixBlocVersion)</Version>
-    <Description>A port of Flutter's flutter_bloc package for Plumix: BlocProvider, BlocBuilder, BlocListener, BlocConsumer, BlocSelector and RepositoryProvider. Brings Plumix.Bloc.Core (Cubit, Bloc) with it.</Description>
+    <Description>A port of Flutter's flutter_bloc package for Plumix: BlocProvider, BlocBuilder, BlocListener, BlocConsumer, BlocSelector and RepositoryProvider. Brings Plumix.Bloc.Core (Cubit, Bloc) and Plumix.Provider with it.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Plumix.Bloc.Core\Plumix.Bloc.Core.csproj" />
+    <!-- flutter_bloc is built on provider and re-exports context.read/watch/select. -->
+    <ProjectReference Include="..\Plumix.Provider\Plumix.Provider.csproj" />
   </ItemGroup>
 
 </Project>

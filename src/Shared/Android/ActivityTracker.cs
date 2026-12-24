@@ -9,24 +9,40 @@ using Android.Database;
 using Android.OS;
 using Uri = Android.Net.Uri;
 
-namespace Plumix.Plugins;
+// Android warns (XA4214) about an app whose assemblies have Java types of the same full name, so each plugin has its own.
+#if Plumix_GoogleSignIn
+namespace Plumix.GoogleSignIn;
+#elif Plumix_SignInWithApple
+namespace Plumix.SignInWithApple;
+#elif Plumix_InAppPurchase
+namespace Plumix.InAppPurchase;
+#endif
 
-/// <summary>The resumed (or last started) activity of the app, followed from the moment the process starts.</summary>
+/// <summary>The app's activity in front, followed from the moment the process starts.</summary>
 internal static class ActivityTracker
 {
     private static readonly Lock Gate = new();
-    private static WeakReference<Activity>? _current;
+
+    // Those alive, the last one in front
+    private static readonly List<WeakReference<Activity>> Activities = [];
     private static bool _registered;
 
-    /// <summary>The activity in front, or null when none is (the app in the background, or not started yet).</summary>
+    /// <summary>
+    /// The activity in front, or null when the app has none. One that is closing does not count, but the one below it
+    /// does: a plugin's or a library's see-through activity gives its answer while it closes, and the app may ask for
+    /// the next UI right then.
+    /// </summary>
     public static Activity? Current
     {
         get
         {
             lock (Gate)
-                return _current is not null && _current.TryGetTarget(out var activity) && !activity.IsFinishing
-                    ? activity
-                    : null;
+            {
+                for (var index = Activities.Count - 1; index >= 0; index--)
+                    if (Activities[index].TryGetTarget(out var activity) && !activity.IsFinishing)
+                        return activity;
+                return null;
+            }
         }
     }
 
@@ -46,17 +62,20 @@ internal static class ActivityTracker
     private static void Set(Activity activity)
     {
         lock (Gate)
-            _current = new WeakReference<Activity>(activity);
+        {
+            Remove(activity);
+            Activities.Add(new WeakReference<Activity>(activity));
+        }
     }
 
     private static void Clear(Activity activity)
     {
         lock (Gate)
-        {
-            if (_current is not null && _current.TryGetTarget(out var current) && ReferenceEquals(current, activity))
-                _current = null;
-        }
+            Remove(activity);
     }
+
+    private static void Remove(Activity activity) => Activities.RemoveAll(reference =>
+        !reference.TryGetTarget(out var known) || ReferenceEquals(known, activity));
 
     private sealed class Callbacks : Java.Lang.Object, Application.IActivityLifecycleCallbacks
     {
