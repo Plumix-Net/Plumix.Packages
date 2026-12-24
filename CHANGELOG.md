@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## Provider 6.1.5-preview.3, Bloc 9.1.1-preview.3, Bloc.Core 9.2.1-preview.2, Slang 4.19.0-preview.3, GoogleSignIn 7.2.0-preview.2, SignInWithApple 8.2.0-preview.2, InAppPurchase 3.3.1-preview.3 — 2026-12-24
 
 - **License: MIT for every use.** The dual license, which asked closed-source apps for a commercial license, is gone;
-  the packages now have the same license as Plumix, and NuGet shows it as `MIT`.
+  the packages now have the same license as Plumix, and NuGet shows it as `MIT`. No code changes.
 
 ## Provider 6.1.5-preview.2, Bloc 9.1.1-preview.2, Slang 4.19.0-preview.2 — 2026-12-23
 

@@ -21,12 +21,12 @@
     (ProjectReference), so bump a package here in the commit that is tagged for it.
   -->
   <PropertyGroup>
-    <PlumixProviderVersion>6.1.5-preview.2</PlumixProviderVersion>
-    <PlumixBlocCoreVersion>9.2.1-preview.1</PlumixBlocCoreVersion>
-    <PlumixBlocVersion>9.1.1-preview.2</PlumixBlocVersion>
-    <PlumixSlangVersion>4.19.0-preview.2</PlumixSlangVersion>
-    <PlumixGoogleSignInVersion>7.2.0-preview.1</PlumixGoogleSignInVersion>
-    <PlumixSignInWithAppleVersion>8.2.0-preview.1</PlumixSignInWithAppleVersion>
-    <PlumixInAppPurchaseVersion>3.3.1-preview.2</PlumixInAppPurchaseVersion>
+    <PlumixProviderVersion>6.1.5-preview.3</PlumixProviderVersion>
+    <PlumixBlocCoreVersion>9.2.1-preview.2</PlumixBlocCoreVersion>
+    <PlumixBlocVersion>9.1.1-preview.3</PlumixBlocVersion>
+    <PlumixSlangVersion>4.19.0-preview.3</PlumixSlangVersion>
+    <PlumixGoogleSignInVersion>7.2.0-preview.2</PlumixGoogleSignInVersion>
+    <PlumixSignInWithAppleVersion>8.2.0-preview.2</PlumixSignInWithAppleVersion>
+    <PlumixInAppPurchaseVersion>3.3.1-preview.3</PlumixInAppPurchaseVersion>
   </PropertyGroup>
 </Project>
