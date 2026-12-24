@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **License: MIT for every use.** The dual license, which asked closed-source apps for a commercial license, is gone;
+  the packages now have the same license as Plumix, and NuGet shows it as `MIT`.
+
 ## Provider 6.1.5-preview.2, Bloc 9.1.1-preview.2, Slang 4.19.0-preview.2 — 2026-12-23
 
 - **Raised the minimum Plumix dependency to 3.47.0**, the first release without `-preview`. The packages' own API is

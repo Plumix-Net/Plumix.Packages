@@ -24,7 +24,7 @@
 
   <PropertyGroup>
     <Authors>Plumix Contributors</Authors>
-    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/Plumix-Net/Plumix.Packages</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/Plumix-Net/Plumix.Packages</PackageProjectUrl>

@@ -169,3 +169,7 @@ Versions live in `src/Versions.props`. Packages are published to NuGet.org autom
 release tag is pushed — `provider-v*`, `bloc-core-v*`, `bloc-v*`, `slang-v*`, `google-sign-in-v*`,
 `sign-in-with-apple-v*` or `in-app-purchase-v*`, matching `Versions.props` (symbol packages are pushed alongside). Publishing uses NuGet trusted publishing
 (OIDC); the only secret is `NUGET_USER`.
+
+## License
+
+[MIT](LICENSE).
